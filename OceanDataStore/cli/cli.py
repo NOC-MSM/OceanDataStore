@@ -113,7 +113,9 @@ def process_action(args: argparse.Namespace) -> None:
         "file": args.filepaths,
         "bucket": args.bucket,
         "object_prefix": args.object_prefix,
-        "store_credentials_json": args.store_credentials_json,
+        "credentials_file": args.credentials_file,
+        "profile": args.profile,
+        "from_env": args.from_env,
         "variables": args.variables,
         "append_dim": args.append_dim,
         "grid_filepath": args.grid_filepath,
@@ -147,7 +149,12 @@ def process_action(args: argparse.Namespace) -> None:
 
     elif args.action == "list":
         dest = f"{args.bucket}/{args.object_prefix}" if args.object_prefix is not None else args.bucket
-        list_objects(dest=dest, store_credentials_json=args.store_credentials_json)
+        list_objects(
+            dest=dest,
+            credentials_file=args.credentials_file,
+            profile=args.profile,
+            from_env=args.from_env,
+        )
 
     else:
         raise NotImplementedError(f"Action {args.action} not implemented.")

@@ -376,7 +376,12 @@ def _preprocess_dataset(
 
 
 # -- Command Line Interface Utility Functions -- #
-def list_objects(dest: str, store_credentials_json: str) -> list[str]:
+def list_objects(
+    dest: str,
+    credentials_file: str | None = None,
+    profile: str | None = None,
+    from_env: bool = False,
+) -> list[str]:
     """
     List the objects contained inside a bucket / object prefix.
 
@@ -386,8 +391,15 @@ def list_objects(dest: str, store_credentials_json: str) -> list[str]:
     ----------
     dest : str
         Destination path in the object store (``bucket`` or ``bucket/prefix``).
-    store_credentials_json : str
-        Path to the JSON file containing the object store credentials.
+    credentials_file : str | None, default None
+        Path to the AWS-style credentials file. If None, the file given by
+        ``AWS_SHARED_CREDENTIALS_FILE`` is used, otherwise ``~/.aws/credentials``.
+    profile : str | None, default None
+        Profile of the credentials file to read. If None, ``default`` is used.
+    from_env : bool, default False
+        Whether to read credentials from the environment variables
+        ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY`` and ``AWS_ENDPOINT_URL``
+        instead of a credentials file.
 
     Returns
     -------
@@ -395,8 +407,13 @@ def list_objects(dest: str, store_credentials_json: str) -> list[str]:
         Paths of the objects contained inside the bucket / object prefix.
     """
     # === Initialise synchronous object store === #
-    logger.info("Reading object store credentials from %s", store_credentials_json)
-    obj_store = ObjectStoreS3(anon=False, asynchronous=False, store_credentials_json=store_credentials_json)
+    obj_store = ObjectStoreS3(
+        anon=False,
+        asynchronous=False,
+        credentials_file=credentials_file,
+        profile=profile,
+        from_env=from_env,
+    )
 
     objects = obj_store.ls(dest)
     logger.info(objects)

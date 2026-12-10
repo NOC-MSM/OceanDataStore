@@ -384,7 +384,9 @@ def _send_to_icechunk(
     file: list[str] | str | xr.Dataset,
     bucket: str,
     object_prefix: str,
-    store_credentials_json: str,
+    credentials_file: str | None = None,
+    profile: str | None = None,
+    from_env: bool = False,
     exists: bool = False,
     group: str | None = None,
     variables: list[str] | None = None,
@@ -407,8 +409,13 @@ def _send_to_icechunk(
     in parallel using ``dask.delayed``.
     """
     # === Initialise Synchronous Object Store === #
-    logger.info("Reading object store credentials from %s", store_credentials_json)
-    obj_store = ObjectStoreS3(anon=False, asynchronous=False, store_credentials_json=store_credentials_json)
+    obj_store = ObjectStoreS3(
+        anon=False,
+        asynchronous=False,
+        credentials_file=credentials_file,
+        profile=profile,
+        from_env=from_env,
+    )
 
     if icechunk_config is None:
         icechunk_config = copy.deepcopy(DEFAULT_ICECHUNK_CONFIG)
@@ -503,7 +510,9 @@ def _update_icechunk(
     file: list[str] | str | xr.Dataset,
     bucket: str,
     object_prefix: str,
-    store_credentials_json: str,
+    credentials_file: str | None = None,
+    profile: str | None = None,
+    from_env: bool = False,
     group: str | None = None,
     variables: list[str] | None = None,
     append_dim: str = "time_counter",
@@ -524,8 +533,13 @@ def _update_icechunk(
     in parallel using ``dask.delayed``.
     """
     # === Initialise Synchronous Object Store === #
-    logger.info("Reading object store credentials from %s", store_credentials_json)
-    obj_store = ObjectStoreS3(anon=False, asynchronous=False, store_credentials_json=store_credentials_json)
+    obj_store = ObjectStoreS3(
+        anon=False,
+        asynchronous=False,
+        credentials_file=credentials_file,
+        profile=profile,
+        from_env=from_env,
+    )
 
     if icechunk_config is None:
         icechunk_config = copy.deepcopy(DEFAULT_ICECHUNK_CONFIG)
@@ -583,7 +597,9 @@ def send_to_icechunk(
     file: list[str] | str | xr.Dataset,
     bucket: str,
     object_prefix: str,
-    store_credentials_json: str,
+    credentials_file: str | None = None,
+    profile: str | None = None,
+    from_env: bool = False,
     exists: bool = False,
     group: str | None = None,
     variables: list[str] | None = None,
@@ -614,8 +630,15 @@ def send_to_icechunk(
         lowercase letters, numbers, dots (.), and hyphens (-).
     object_prefix : str
         Prefix of the Icechunk repository in the bucket.
-    store_credentials_json : str
-        Path to the JSON file containing the object store credentials.
+    credentials_file : str | None, default None
+        Path to the AWS-style credentials file. If None, the file given by
+        ``AWS_SHARED_CREDENTIALS_FILE`` is used, otherwise ``~/.aws/credentials``.
+    profile : str | None, default None
+        Profile of the credentials file to read. If None, ``default`` is used.
+    from_env : bool, default False
+        Whether to read credentials from the environment variables
+        ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY`` and ``AWS_ENDPOINT_URL``
+        instead of a credentials file.
     exists : bool, default False
         Whether to write to an existing Icechunk repository (True) or
         create a new repository (False).
@@ -660,10 +683,12 @@ def send_to_icechunk(
     TypeError
         If any input has an invalid type.
     ValueError
-        If a filepath does not have a .nc extension or ``update_coords``
-        is given without ``grid_filepath``.
+        If a filepath does not have a .nc extension, ``update_coords``
+        is given without ``grid_filepath``, or ``from_env=True`` is
+        combined with ``credentials_file`` / ``profile``.
     FileNotFoundError
-        If a glob pattern matches no files.
+        If a glob pattern matches no files or the credentials file does
+        not exist.
     icechunk.IcechunkError
         If the Icechunk repository cannot be created (e.g., it already
         exists and ``exists=False``) or opened.
@@ -680,7 +705,9 @@ def send_to_icechunk(
         "file": file,
         "bucket": bucket,
         "object_prefix": object_prefix,
-        "store_credentials_json": store_credentials_json,
+        "credentials_file": credentials_file,
+        "profile": profile,
+        "from_env": from_env,
         "exists": exists,
         "group": group,
         "variables": variables,
@@ -723,7 +750,9 @@ def update_icechunk(
     file: list[str] | str | xr.Dataset,
     bucket: str,
     object_prefix: str,
-    store_credentials_json: str,
+    credentials_file: str | None = None,
+    profile: str | None = None,
+    from_env: bool = False,
     group: str | None = None,
     variables: list[str] | None = None,
     append_dim: str | None = None,
@@ -759,8 +788,15 @@ def update_icechunk(
         lowercase letters, numbers, dots (.), and hyphens (-).
     object_prefix : str
         Prefix of the Icechunk repository in the bucket.
-    store_credentials_json : str
-        Path to the JSON file containing the object store credentials.
+    credentials_file : str | None, default None
+        Path to the AWS-style credentials file. If None, the file given by
+        ``AWS_SHARED_CREDENTIALS_FILE`` is used, otherwise ``~/.aws/credentials``.
+    profile : str | None, default None
+        Profile of the credentials file to read. If None, ``default`` is used.
+    from_env : bool, default False
+        Whether to read credentials from the environment variables
+        ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY`` and ``AWS_ENDPOINT_URL``
+        instead of a credentials file.
     group : str | None, default None
         Group in Icechunk repository to update.
     variables : list[str] | None, default None
@@ -801,7 +837,8 @@ def update_icechunk(
         If a glob pattern matches no files or the repository / store
         does not exist.
     ValueError
-        If none of the selected variables include ``append_dim``.
+        If none of the selected variables include ``append_dim``, or
+        ``from_env=True`` is combined with ``credentials_file`` / ``profile``.
     DimensionSizeError
         If a non-append dimension differs in size from the repository.
     DimensionNotFound
@@ -829,7 +866,9 @@ def update_icechunk(
         "file": file,
         "bucket": bucket,
         "object_prefix": object_prefix,
-        "store_credentials_json": store_credentials_json,
+        "credentials_file": credentials_file,
+        "profile": profile,
+        "from_env": from_env,
         "group": group,
         "variables": variables,
         "append_dim": append_dim,

@@ -24,7 +24,7 @@ Authors:
     - Tobias Ferreira
 """
 
-import json
+import configparser
 import logging
 import os
 from typing import Any
@@ -52,14 +52,17 @@ class ObjectStoreS3(s3fs.S3FileSystem):
         Whether to use an anonymous connection (public buckets only).
     asynchronous : bool, default False
         Whether to use asynchronous operations (instance to be used inside coroutines).
-    store_credentials_json : str | None, default None
-        Filepath to the object store credentials JSON file, containing the
-        keys ``token`` (access key ID), ``secret`` (secret access key) and
-        ``endpoint_url``.
+    credentials_file : str | None, default None
+        Filepath to an AWS-style (INI) credentials file. If None, the file
+        given by the ``AWS_SHARED_CREDENTIALS_FILE`` environment variable is
+        used, otherwise ``~/.aws/credentials``.
+    profile : str | None, default None
+        Profile (section) of the credentials file to read. If None, the
+        ``default`` profile is used.
     from_env : bool, default False
         Whether to read object store credentials from the environment variables
-        ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY`` and ``AWS_ENDPOINT_URL``.
-        Only used when ``store_credentials_json`` is None.
+        ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY`` and ``AWS_ENDPOINT_URL``
+        instead of a credentials file.
     *fs_args : Any
         Additional positional arguments passed to ``s3fs.S3FileSystem``.
     **fs_kwargs : Any
@@ -68,14 +71,21 @@ class ObjectStoreS3(s3fs.S3FileSystem):
     Raises
     ------
     ValueError
-        If neither ``store_credentials_json`` nor ``from_env=True`` is provided.
+        If ``from_env=True`` is combined with ``credentials_file`` or ``profile``.
+
+    Notes
+    -----
+    Credentials are resolved as follows: if ``from_env=True``, environment
+    variables are used; otherwise the ``profile`` (default ``default``) of the
+    credentials file is read (see ``load_credentials_file``).
     """
 
     def __init__(
         self,
         anon: bool = False,
         asynchronous: bool = False,
-        store_credentials_json: str | None = None,
+        credentials_file: str | None = None,
+        profile: str | None = None,
         from_env: bool = False,
         *fs_args: Any,
         **fs_kwargs: Any,
@@ -84,20 +94,20 @@ class ObjectStoreS3(s3fs.S3FileSystem):
         self._asynchronous = asynchronous
 
         # Get object store credentials:
-        if store_credentials_json is None:
-            if from_env:
-                self._store_credentials = {
-                    "secret": os.getenv("AWS_SECRET_ACCESS_KEY", None),
-                    "token": os.getenv("AWS_ACCESS_KEY_ID", None),
-                    "endpoint_url": os.getenv("AWS_ENDPOINT_URL", None),
-                }
-            else:
+        if from_env:
+            if (credentials_file is not None) or (profile is not None):
                 raise ValueError(
-                    "Object store credentials must be provided via `store_credentials_json` "
-                    "or set using `from_env=True`."
+                    "Object store credentials must be read from either environment variables "
+                    "(`from_env=True`) or a credentials file (`credentials_file` / `profile`), not both."
                 )
+            logger.info("Reading object store credentials from environment variables.")
+            self._store_credentials = {
+                "access_key_id": os.getenv("AWS_ACCESS_KEY_ID", None),
+                "secret_access_key": os.getenv("AWS_SECRET_ACCESS_KEY", None),
+                "endpoint_url": os.getenv("AWS_ENDPOINT_URL", None),
+            }
         else:
-            self._store_credentials = self.load_store_credentials(store_credentials_json)
+            self._store_credentials = self.load_credentials_file(credentials_file=credentials_file, profile=profile)
 
         # Configure storage options:
         self._storage_options = self.get_storage_options()
@@ -105,38 +115,92 @@ class ObjectStoreS3(s3fs.S3FileSystem):
         super().__init__(*fs_args, **self._storage_options, **fs_kwargs)
 
     @staticmethod
-    def load_store_credentials(path: str) -> dict[str, Any]:
+    def load_credentials_file(credentials_file: str | None = None, profile: str | None = None) -> dict[str, str | None]:
         """
-        Load object store credentials from a JSON file.
+        Load object store credentials from an AWS-style (INI) credentials file.
+
+        The credentials file is expected to contain one or more profiles,
+        each defining the keys ``aws_access_key_id``, ``aws_secret_access_key``
+        and ``endpoint_url``. For example::
+
+            [default]
+            aws_access_key_id = <access-key-id>
+            aws_secret_access_key = <secret-access-key>
+            endpoint_url = https://my-object-store.example
+
+        Note that ``endpoint_url`` is an OceanDataStore convention: AWS tools
+        usually read ``endpoint_url`` from ``~/.aws/config`` instead.
 
         Parameters
         ----------
-        path : str
-            Filepath to the JSON file containing object store credentials.
+        credentials_file : str | None, default None
+            Filepath to the credentials file. If None, the file given by the
+            ``AWS_SHARED_CREDENTIALS_FILE`` environment variable is used,
+            otherwise ``~/.aws/credentials``.
+        profile : str | None, default None
+            Profile (section) of the credentials file to read. If None, the
+            ``default`` profile is used.
 
         Returns
         -------
-        dict[str, Any]
-            Dictionary containing the values of the ``token``, ``secret`` and
-            ``endpoint_url`` keys used to access the object store.
+        dict[str, str | None]
+            Dictionary containing the ``access_key_id``, ``secret_access_key``
+            and ``endpoint_url`` used to access the object store.
 
         Raises
         ------
         FileNotFoundError
             If the credentials file does not exist.
+        ValueError
+            If the credentials file cannot be parsed (e.g., a JSON credentials
+            file), the profile does not exist, or the profile does not define
+            ``aws_access_key_id`` and ``aws_secret_access_key``.
         """
-        if not os.path.exists(path):
-            raise FileNotFoundError(f"Credentials file not found: {path}")
+        if credentials_file is None:
+            credentials_file = os.getenv("AWS_SHARED_CREDENTIALS_FILE", os.path.join("~", ".aws", "credentials"))
+        credentials_file = os.path.expanduser(credentials_file)
+        if profile is None:
+            profile = "default"
 
-        with open(path) as f:
-            store_credentials = json.load(f)
+        if not os.path.isfile(credentials_file):
+            raise FileNotFoundError(f"Credentials file not found: {credentials_file}")
 
-        for key in ["token", "secret", "endpoint_url"]:
-            if key not in store_credentials:
-                logger.warning('"%s" not included in the JSON credentials file -> value will be set to None.', key)
-                store_credentials[key] = None
+        logger.info("Reading object store credentials from profile '%s' in %s", profile, credentials_file)
+        config = configparser.ConfigParser(interpolation=None)
+        try:
+            config.read(credentials_file)
+        except configparser.Error as e:
+            raise ValueError(
+                f"Failed to parse credentials file {credentials_file}. Credentials files must use the AWS "
+                "(INI) format, e.g. '[default]' followed by 'aws_access_key_id = ...', "
+                "'aws_secret_access_key = ...' and 'endpoint_url = ...'. JSON credentials files are no "
+                "longer supported from OceanDataStore v0.4.0."
+            ) from e
 
-        return store_credentials
+        if not config.has_section(profile):
+            raise ValueError(
+                f"Profile '{profile}' not found in credentials file {credentials_file}. "
+                f"Available profiles: {config.sections()}."
+            )
+        section = config[profile]
+
+        for key in ["aws_access_key_id", "aws_secret_access_key"]:
+            if not section.get(key):
+                raise ValueError(f"'{key}' not defined in profile '{profile}' of credentials file {credentials_file}.")
+        if not section.get("endpoint_url"):
+            logger.warning(
+                "'endpoint_url' not defined in profile '%s' of credentials file %s -> value will be set to None.",
+                profile,
+                credentials_file,
+            )
+        if section.get("aws_session_token"):
+            logger.warning("'aws_session_token' is not supported and will be ignored.")
+
+        return {
+            "access_key_id": section["aws_access_key_id"],
+            "secret_access_key": section["aws_secret_access_key"],
+            "endpoint_url": section.get("endpoint_url") or None,
+        }
 
     def get_storage_options(self, set_async: bool = False) -> dict[str, Any]:
         """
@@ -156,8 +220,8 @@ class ObjectStoreS3(s3fs.S3FileSystem):
         """
         return {
             "anon": self._anon,
-            "secret": self._store_credentials["secret"],
-            "key": self._store_credentials["token"],
+            "key": self._store_credentials["access_key_id"],
+            "secret": self._store_credentials["secret_access_key"],
             "client_kwargs": {
                 "endpoint_url": self._store_credentials["endpoint_url"],
             },
@@ -222,8 +286,8 @@ class ObjectStoreS3(s3fs.S3FileSystem):
         storage_config_kwargs.setdefault("prefix", prefix)
         storage_config_kwargs.setdefault("region", "us-east-1")
         storage_config_kwargs.setdefault("force_path_style", True)
-        storage_config_kwargs.setdefault("access_key_id", self._store_credentials["token"])
-        storage_config_kwargs.setdefault("secret_access_key", self._store_credentials["secret"])
+        storage_config_kwargs.setdefault("access_key_id", self._store_credentials["access_key_id"])
+        storage_config_kwargs.setdefault("secret_access_key", self._store_credentials["secret_access_key"])
         storage_config_kwargs.setdefault("endpoint_url", self._store_credentials["endpoint_url"])
 
         storage_settings_kwargs = dict(storage_settings_kwargs or {})
