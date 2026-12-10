@@ -7,7 +7,7 @@ dynamic = ["version"]
 authors = [{name = "Ollie Tooth"}, {email = "oliver.tooth@noc.ac.uk"},{name = "Joao Morado"},{email = "joao.morado@noc.ac.uk"}]
 maintainers = [{name = "Ollie Tooth"}, {email = "oliver.tooth@noc.ac.uk"}]
 license = { text = "Apache-2.0" }
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 
 classifiers = [
   "Operating System :: OS Independent",
@@ -24,7 +24,7 @@ dependencies = [
   "dask[distributed]>=2025.2.0",
   "aiobotocore>=2.17.0",
   "botocore>=1.35.93",
-  "h5netcdf>=1.6.1",
+  "h5netcdf[h5py]>=1.6.1",
   "xarray>=2025.1.2",
   "icechunk>=2.0.0",
   "pystac>=1.13.0",
@@ -51,7 +51,7 @@ requires = ["setuptools>=77.0.3", "setuptools-scm>=8"]
 include = ["OceanDataStore*"]
 
 [tool.setuptools_scm]
-fallback_version = "0.2.0"
+fallback_version = "0.4.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
