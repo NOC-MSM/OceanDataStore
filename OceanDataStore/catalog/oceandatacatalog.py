@@ -1,3 +1,16 @@
+# ===================================================================
+# Copyright 2026 National Oceanography Centre
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#  http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+# ===================================================================
 """
 oceandatacatalog.py
 
@@ -180,7 +193,9 @@ def apply_bbox(ds: xr.Dataset,
     ds : xr.Dataset
         Input xarray Dataset.
     bbox : tuple
-        Geographical bounding box in the format (min_lon, max_lon, min_lat, max_lat).
+        Geographical bounding box in the format (min_lon, max_lon, min_lat, max_lat)
+        in degrees. Longitudes must use the same convention as the dataset
+        (e.g., -180 to 180 or 0 to 360).
 
     Returns
     -------
@@ -192,7 +207,10 @@ def apply_bbox(ds: xr.Dataset,
         raise TypeError("'ds' must be an xarray Dataset.")
     if not (isinstance(bbox, tuple) and len(bbox) == 4):
         raise TypeError("'bbox' must be a tuple of the form (min_lon, max_lon, min_lat, max_lat).")
-    
+
+    # Shallow copy avoids modifying original Dataset:
+    ds = ds.copy()
+
     # -- Identify geographical coordinate names & dimensions -- #
     # Default lat/lon coord names:
     lon_name, lat_name = "longitude", "latitude"
@@ -248,8 +266,13 @@ def apply_bbox(ds: xr.Dataset,
                     )
     else:
         # -- Case 2: 1D lat/lon coordinates -- #
-        ds_subset = ds.sel({lon_name: slice(bbox[0], bbox[1]), 
-                            lat_name: slice(bbox[2], bbox[3])
+        def _slice(name: str, vmin: float, vmax: float) -> slice:
+            # Label-based slices must follow the coordinate order (e.g., latitude 90 -> -90):
+            descending = (ds[name].size > 1) and bool(ds[name][0] > ds[name][-1])
+            return slice(vmax, vmin) if descending else slice(vmin, vmax)
+
+        ds_subset = ds.sel({lon_name: _slice(lon_name, bbox[0], bbox[1]),
+                            lat_name: _slice(lat_name, bbox[2], bbox[3]),
                             })
 
     return ds_subset
@@ -275,20 +298,26 @@ def apply_time_bounds(ds: xr.Dataset,
     -------
     xr.Dataset
         Temporally subsetted xarray Dataset.
+
+    Raises
+    ------
+    TypeError
+        If 'ds' is not a Dataset or a datetime is not a string.
+    ValueError
+        If no dimension name containing 'time' is found.
     """
     # -- Validate Inputs -- #
     if not isinstance(ds, xr.Dataset):
         raise TypeError("'ds' must be an xarray Dataset.")
     if (start_datetime is not None) and not isinstance(start_datetime, str):
-            raise ValueError("'start_datetime' must be a string in ISO format (e.g., 'YYYY-MM-DDTHH:MM:SS').")
+        raise TypeError("'start_datetime' must be a string in ISO format (e.g., 'YYYY-MM-DDTHH:MM:SS').")
     if (end_datetime is not None) and not isinstance(end_datetime, str):
-        raise ValueError("'end_datetime' must be a string in ISO format (e.g., 'YYYY-MM-DDTHH:MM:SS').")
+        raise TypeError("'end_datetime' must be a string in ISO format (e.g., 'YYYY-MM-DDTHH:MM:SS').")
 
     # -- Identify time dimension -- #
-    for coord in ds.dims:
-        if 'time' in coord.lower():
-            time_name = coord
-            break
+    time_name = next((dim for dim in ds.dims if 'time' in str(dim).lower()), None)
+    if time_name is None:
+        raise ValueError(f"No time dimension found in dataset dimensions {list(ds.dims)}.")
 
     # -- Apply temporal subsetting -- #
     ds_subset = ds.sel({time_name: slice(start_datetime, end_datetime)})
@@ -303,12 +332,10 @@ class CatalogSummary:
 
     Parameters
     ----------
-    num_collections : int
-        The number of collections in the catalog.
-    num_items : int
-        The number of items in the catalog.
-    other_info : dict
-        Any other relevant summary information about the catalog.
+    display_text : str, optional
+        Plain text representation (used by ``__repr__``).
+    display_html : str, optional
+        HTML representation (used by Jupyter / Marimo via ``_repr_html_``).
     """
     def __init__(self,
                  display_text: str | None = None,
@@ -350,12 +377,12 @@ class OceanDataCatalog:
 
     Attributes
     ----------
-    catalog : pystac.Catalog
-        The root NOC STAC catalog.
-    collection : pystac.Collection or None
-        The current STAC Collection being viewed.
-    items : list of pystac.Item
-        The list of STAC Items returned from the most recent query.
+    Catalog : pystac.Catalog
+        Root NOC STAC catalog.
+    Collection : pystac.Collection or None
+        Current STAC Collection being viewed.
+    Items : list of pystac.Item or None
+        List of STAC Items returned from the most recent query.
     """
     def __init__(self,
                  catalog_name: str = "ods-stac",
@@ -596,7 +623,7 @@ class OceanDataCatalog:
         ------
         TypeError
             If *id* is not a string.
-        ValueError
+        RuntimeError
             If the Item ID is not found in the Catalog.
         """
         if not isinstance(id, str):
@@ -851,7 +878,7 @@ class OceanDataCatalog:
                variable_name: str | None = None,
                standard_name: str | None = None,
                item_name: str | None = None
-               ) -> None:
+               ) -> CatalogSummary:
         """
         Search the OceanDataCatalog for Items matching the specified criteria.
 
@@ -879,12 +906,19 @@ class OceanDataCatalog:
             Substring to filter Item IDs by. Default is None,
             which retrieves all Items.
 
+        Returns
+        -------
+        CatalogSummary
+            Summary of the Items returned by the search.
+
         Raises
         ------
         ValueError
             If the specified collection is not found in the Catalog.
         ValueError
             If both variable_name and standard_name are specified.
+        ValueError
+            If no Items match the search criteria.
         TypeError
             If any of the input parameters are of incorrect type.
         """
@@ -901,28 +935,28 @@ class OceanDataCatalog:
             raise TypeError("'standard_name' must be a string or None.")
         if not isinstance(item_name, (type(None), str)):
             raise TypeError("'item_name' must be a string or None.")
+        if (variable_name is not None) and (standard_name is not None):
+            raise ValueError("Only one of 'variable_name' or 'standard_name' can be specified.")
 
         if collection:
+            # Includes nested Collections (get_child() only searches direct children):
             collections = {col.id: col for col in self.Catalog.get_all_collections()}
             if collection not in collections:
                 raise ValueError(f"Collection '{collection}' not found. Available: {list(collections)}")
-            self.Collection = self.Catalog.get_child(collection)
+            self.Collection = collections[collection]
             items = list(self.Collection.get_items(recursive=True))
         else:
             scope = self.Collection if self.Collection else self.Catalog
             items = list(scope.get_items(recursive=True))
 
-        if (variable_name is not None) and (standard_name is not None):
-            raise ValueError("Only one of 'variable_name' or 'standard_name' can be specified.")
-        else:
-            self.Items = self._filter_items(items=items,
-                                            dataset_type=dataset_type,
-                                            product_type=product_type,
-                                            variable_name=variable_name,
-                                            standard_name=standard_name,
-                                            item_name=item_name
-                                            )
-            return self.summary()
+        self.Items = self._filter_items(items=items,
+                                        dataset_type=dataset_type,
+                                        product_type=product_type,
+                                        variable_name=variable_name,
+                                        standard_name=standard_name,
+                                        item_name=item_name
+                                        )
+        return self.summary()
 
 
     def _open_item(
@@ -946,6 +980,7 @@ class OceanDataCatalog:
         parts = id.split("/")
         # Initialise node to root Catalog:
         node = self.Catalog
+        item = None
 
         # Iterate over ID components:
         for _, part in enumerate(parts):
@@ -1080,10 +1115,13 @@ class OceanDataCatalog:
 
         Raises
         ------
+        TypeError
+            If 'id' is not a string.
+        RuntimeError
+            If the Item ID is not found in the Catalog.
         ValueError
-            If the Item ID or asset key is not found in the catalog.
-        ValueError
-            If the asset key is not found in the Item ID.
+            If the asset key is not found in the Item, the asset is not an
+            Icechunk repository, or required asset fields are missing.
         """
         # -- Validate Inputs -- #
         if not isinstance(id, str):
@@ -1142,16 +1180,17 @@ class OceanDataCatalog:
             Default is to return all variables.
         start_datetime : str, optional
             Start datetime used to subset the dataset. Should be a string
-            in ISO format (e.g., "1976-01-01T00:00:00Z"). Default is to use
-            the Item start_datetime.
+            in ISO format (e.g., "1976-01-01T00:00:00"); a trailing 'Z' (UTC)
+            is accepted. Default is None, meaning no temporal subsetting.
         end_datetime : str, optional
             End datetime used to subset the dataset. Should be a string
-            in ISO format (e.g., "2024-12-31T00:00:00Z"). Default is to use
-            the Item end_datetime.
+            in ISO format (e.g., "2024-12-31T00:00:00"); a trailing 'Z' (UTC)
+            is accepted. Default is None, meaning no temporal subsetting.
         bbox : tuple[float | int, float | int, float | int, float | int], optional
             Spatial bounding box used to subset the dataset. Should be a tuple of four floats
             representing the bounding box in the format: (min_lon, max_lon, min_lat, max_lat).
-            Default is to use the Item bbox.
+            Longitudes must use the dataset's convention (e.g., -180 to 180 or 0 to 360).
+            Default is None, meaning no spatial subsetting.
         branch : str, optional
             Branch of the Icechunk repository to use. Default is to use the "main" branch.
         consolidated : bool, optional
@@ -1166,10 +1205,13 @@ class OceanDataCatalog:
 
         Raises
         ------
+        TypeError
+            If any of the input parameters are of incorrect type.
+        RuntimeError
+            If the Item ID is not found in the Catalog.
         ValueError
-            If the Item ID or asset key is not found in the catalog.
-        ValueError
-            If the asset key is not found in the Item ID.
+            If the asset key is not found in the Item, the asset media type
+            is unsupported, or required asset fields are missing.
         KeyError
             If the specified variable(s) are not found in the dataset.
         """
@@ -1226,23 +1268,30 @@ class OceanDataCatalog:
             for field in required_fields:
                 if field not in fields:
                     raise ValueError(f"Missing asset field '{field}' in item '{id}'.")
-            ds = self._open_zarr_store(fields=fields, group=group)
+            if group is None:
+                # Use default group from asset metadata when undefined:
+                group = fields.get('group')
+            ds = self._open_zarr_store(fields=fields, consolidated=consolidated, group=group)
 
         else:
             raise ValueError(f"Unsupported media type {asset.to_dict()['type']} for Item asset.")
 
-        # Selecting variables:
+        # Validate requested variables before (lazy) subsetting:
         if variable_names is not None:
-            try:
-                ds = ds[variable_names]
-            except KeyError:
-                raise KeyError("One or more variables not found in dataset.")
+            missing = [var for var in variable_names if var not in ds.variables]
+            if missing:
+                raise KeyError(f"Variable(s) {missing} not found in dataset.")
 
-        # Spatio-temporal subsetting:
+        # Spatio-temporal subsetting (before variable selection, which may
+        # drop variables needed for subsetting, e.g., NEMO land-sea masks):
         if bbox:
             ds = apply_bbox(ds=ds, bbox=bbox)
 
         if start_datetime or end_datetime:
             ds = apply_time_bounds(ds=ds, start_datetime=start_datetime, end_datetime=end_datetime)
+
+        # Selecting variables:
+        if variable_names is not None:
+            ds = ds[variable_names]
 
         return ds
