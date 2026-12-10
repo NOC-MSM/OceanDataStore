@@ -26,14 +26,15 @@ filepath_domain=/dssgfs01/scratch/npd/simulations/Domains/eORCA1/domain_cfg.nc
 filedir=/dssgfs01/scratch/npd/simulations/eORCA1_ERA5_v1
 
 # Filepath to JASMIN OS credentials:
-store_credentials_json=.../credentials/jasmin_os_credentials.json
+rootdir=...
+store_credentials_json=$rootdir/AtlantiS/credentials/jasmin_os_credentials.json
 
 # Filepath to Dask Configuration file:
-dask_config_json=.../OceanDataStore/tests/integration/cli/dask_config.json
+dask_config_json=./dask_config.json
 
 # Bucket and object prefix:
 bucket=oceandatastore
-prefix=testing/U1m_icechunk_vc_test_dask
+prefix=testing/U1m_icechunk_vc_update_test_dask
 
 # Define the append dimension:
 append_dim=time_counter
@@ -43,7 +44,7 @@ variables="time_counter_bounds uo"
 
 # -- Python Environment -- #
 # Activate miniconda environment:
-source .../miniforge3/bin/activate
+source $rootdir/miniforge3/bin/activate
 conda activate env_ods
 
 # -- Send eORCA1 ERA-5 v1 monthly mean outputs to JASMIN OS -- #

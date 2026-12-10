@@ -1,6 +1,6 @@
 {
     "config_kwargs": {
-        "temporary_directory":".../OceanDataStore/tests/integration/", "local_directory":".../OceanDataStore/tests/integration/"
+        "temporary_directory":"./dask_tmp", "local_directory":"./dask_tmp"
     },
     "cluster_kwargs": {
         "n_workers" : 3,
