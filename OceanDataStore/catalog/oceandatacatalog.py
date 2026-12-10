@@ -1180,12 +1180,12 @@ class OceanDataCatalog:
             Default is to return all variables.
         start_datetime : str, optional
             Start datetime used to subset the dataset. Should be a string
-            in ISO format (e.g., "1976-01-01T00:00:00"); a trailing 'Z' (UTC)
-            is accepted. Default is None, meaning no temporal subsetting.
+            in ISO format (e.g., "1976-01-01T00:00:00"). Default is None,
+            meaning no temporal subsetting.
         end_datetime : str, optional
             End datetime used to subset the dataset. Should be a string
-            in ISO format (e.g., "2024-12-31T00:00:00"); a trailing 'Z' (UTC)
-            is accepted. Default is None, meaning no temporal subsetting.
+            in ISO format (e.g., "2024-12-31T00:00:00"). Default is None,
+            meaning no temporal subsetting.
         bbox : tuple[float | int, float | int, float | int, float | int], optional
             Spatial bounding box used to subset the dataset. Should be a tuple of four floats
             representing the bounding box in the format: (min_lon, max_lon, min_lat, max_lat).

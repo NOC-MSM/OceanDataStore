@@ -37,6 +37,7 @@ from distributed.diagnostics.plugin import WorkerPlugin
 from OceanDataStore.cli.exceptions import (
     AppendDimensionOrderError,
     AppendDimensionSizeError,
+    ChunkSizeError,
 )
 from OceanDataStore.cli.object_store import ObjectStoreS3
 
@@ -117,8 +118,10 @@ class Timer:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        """Stop the timer and log the elapsed time (seconds)."""
+        """Stop the timer and log the elapsed time (seconds) if no exception was raised."""
         self.t_end = time.perf_counter()
+        if exc_type is not None:
+            return
         logger.info(
             "Completed: %s store s3://%s in %.2f seconds",
             self.action,
@@ -195,6 +198,41 @@ def _get_append_dim_overlap(
         raise AppendDimensionSizeError(dim=append_dim, size=n_overlap, expected_size=n_matched)
 
     return target_start, n_overlap
+
+
+def _check_chunk_sizes(ds_store: xr.Dataset, rechunk: dict[str, int] | None) -> None:
+    """
+    Check requested chunk sizes against the encoded chunks of an existing store.
+
+    Only data variables are checked: in-memory index coordinates (e.g.,
+    ``time_counter``) are written using default chunks rather than ``rechunk``.
+
+    Encoded (target) chunks are compared per variable, so stores whose
+    variables are chunked differently are supported.
+
+    Parameters
+    ----------
+    ds_store : xarray.Dataset
+        Dataset opened from the existing store (Zarr or Icechunk).
+    rechunk : dict[str, int] | None
+        Mapping of dimension names to requested chunk sizes. If None,
+        no check is performed.
+
+    Raises
+    ------
+    ChunkSizeError
+        If a requested chunk size differs from the encoded chunk size of
+        a data variable including that dimension.
+    """
+    if rechunk is None:
+        return
+    for var in ds_store.data_vars:
+        store_chunks = ds_store[var].encoding.get("chunks")
+        if store_chunks is None:
+            continue
+        for dim, size in zip(ds_store[var].dims, store_chunks, strict=True):
+            if (dim in rechunk) and (rechunk[dim] != size):
+                raise ChunkSizeError(chunks=rechunk, store_chunks={dim: size})
 
 
 def _preprocess_dataset(
@@ -290,7 +328,7 @@ def _preprocess_dataset(
         if "*" in file:
             filepaths = sorted(glob.glob(file))
             if len(filepaths) == 0:
-                raise FileNotFoundError(f"No files found at {filepaths}")
+                raise FileNotFoundError(f"No files found matching {file}")
         else:
             filepaths = [file]
     # File names from list:
@@ -299,9 +337,7 @@ def _preprocess_dataset(
 
     if isinstance(file, xr.Dataset):
         # Use input dataset:
-        ds_filepath = file
-        if rechunk is not None:
-            ds_filepath = ds_filepath.chunk(rechunk)
+        ds_filepath = file.chunk(rechunk)
     elif len(filepaths) > 1:
         # Open multi-file dataset:
         ds_filepath = xr.open_mfdataset(
@@ -317,7 +353,7 @@ def _preprocess_dataset(
         )
     else:
         # Open single file dataset:
-        ds_filepath = xr.open_dataset(filepaths[0], chunks=rechunk)
+        ds_filepath = xr.open_dataset(filepaths[0], engine="h5netcdf", chunks=rechunk)
 
     # === Update coordinates using model grid file === #
     if update_coords is not None:
@@ -327,12 +363,9 @@ def _preprocess_dataset(
         # Update coordinate variables using model grid file:
         for key, grid_var in update_coords.items():
             coord_data = ds_grid[grid_var].squeeze(drop=True)
-            # Rechunk dimensions to user specified chunks:
-            if rechunk is not None:
-                coord_chunks = {dim: rechunk[dim] for dim in coord_data.dims}
-                ds_filepath = ds_filepath.assign_coords({key: coord_data.chunk(coord_chunks)})
-            else:
-                ds_filepath = ds_filepath.assign_coords({key: coord_data})
+            # Rechunk coordinate dimensions included in user specified chunks:
+            coord_chunks = {dim: rechunk[dim] for dim in coord_data.dims if dim in rechunk}
+            ds_filepath = ds_filepath.assign_coords({key: coord_data.chunk(coord_chunks)})
         logger.info("Completed: Updated coordinate variables.")
 
     # === Update Attributes === #

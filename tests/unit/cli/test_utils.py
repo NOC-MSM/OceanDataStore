@@ -1,8 +1,24 @@
+# ===================================================================
+# Copyright 2026 National Oceanography Centre
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#  http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+# ===================================================================
 """
 test_utils.py
 
 Unit tests for utility functions in OceanDataStore.cli.utils.
 """
+import logging
+import re
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -10,10 +26,12 @@ import xarray as xr
 from OceanDataStore.cli.exceptions import (
     AppendDimensionOrderError,
     AppendDimensionSizeError,
+    ChunkSizeError,
 )
 from OceanDataStore.cli.utils import (
     CaptureWarningsPlugin,
     Timer,
+    _check_chunk_sizes,
     _get_append_dim_overlap,
     _preprocess_dataset,
 )
@@ -175,9 +193,99 @@ class TestPreprocessDataset:
             _preprocess_dataset(file="data.nc", parallel="yes")
 
     def test_glob_no_files_raises(self):
-        with pytest.raises(FileNotFoundError):
-            _preprocess_dataset(file="/tmp/nonexistent_ods_test_glob_*.nc")
+        # Error message reports the glob pattern (not an empty list of matches):
+        pattern = "/tmp/nonexistent_ods_test_glob_*.nc"
+        with pytest.raises(FileNotFoundError, match=re.escape(f"No files found matching {pattern}")):
+            _preprocess_dataset(file=pattern)
 
     def test_dataset_input_passes_validation(self, simple_dataset):
         result = _preprocess_dataset(file=simple_dataset)
         assert isinstance(result, xr.Dataset)
+
+    def test_netcdf4_single_and_multi_file(self, simple_dataset, tmp_path):
+        # Test NetCDF4 (HDF5) files can be opened with the installed dependencies (h5netcdf[h5py]):
+        paths = []
+        for i, sl in enumerate([slice(0, 2), slice(2, 5)]):
+            path = tmp_path / f"data_{i}.nc"
+            simple_dataset.isel(time_counter=sl).to_netcdf(path, engine="h5netcdf")
+            paths.append(str(path))
+
+        ds_single = _preprocess_dataset(file=paths[0])
+        assert ds_single.sizes["time_counter"] == 2
+
+        ds_multi = _preprocess_dataset(file=str(tmp_path / "data_*.nc"))
+        np.testing.assert_array_equal(ds_multi["time_counter"].values, np.arange(5))
+
+    def test_update_coords_without_rechunk(self, simple_dataset, tmp_path):
+        # Test coordinates are updated from grid file when no chunk strategy is given (previously KeyError):
+        grid = xr.Dataset({"glamt": (["t", "x", "y"], np.full((1, 3, 3), 2.5, dtype="float64"))})
+        grid_path = tmp_path / "grid.nc"
+        grid.to_netcdf(grid_path, engine="h5netcdf")
+
+        ds = _preprocess_dataset(
+            file=simple_dataset, update_coords={"nav_lon": "glamt"}, grid_filepath=str(grid_path)
+        )
+
+        assert ds["nav_lon"].dims == ("x", "y")
+        # Values are copied without arithmetic, so exact equality is justified:
+        np.testing.assert_array_equal(ds["nav_lon"].values, np.full((3, 3), 2.5))
+
+    def test_update_coords_with_partial_rechunk(self, simple_dataset, tmp_path):
+        # Test only grid dims included in rechunk are rechunked (others remain single chunk):
+        grid = xr.Dataset({"glamt": (["t", "x", "y"], np.ones((1, 3, 3)))})
+        grid_path = tmp_path / "grid.nc"
+        grid.to_netcdf(grid_path, engine="h5netcdf")
+
+        ds = _preprocess_dataset(
+            file=simple_dataset, rechunk={"x": 1}, update_coords={"nav_lon": "glamt"}, grid_filepath=str(grid_path)
+        )
+
+        assert ds["nav_lon"].chunks == ((1, 1, 1), (3,))
+
+
+class TestTimerLogging:
+    def test_logs_on_success(self, caplog):
+        with caplog.at_level(logging.INFO), Timer(action="send", dest="bucket/prefix"):
+            pass
+        assert "Completed: Sent dataset to store s3://bucket/prefix" in caplog.text
+
+    def test_does_not_log_completed_on_exception(self, caplog):
+        with caplog.at_level(logging.INFO), pytest.raises(RuntimeError), Timer(action="send", dest="bucket/prefix"):
+            raise RuntimeError("write failed")
+        assert "Completed" not in caplog.text
+
+
+class TestCheckChunkSizes:
+    @staticmethod
+    def _store(chunks_tos, chunks_sos):
+        # Mimic xr.open_zarr: encoded (on-store) chunks are stored per variable in .encoding:
+        ds = xr.Dataset(
+            {
+                "tos": (["time_counter", "x"], np.ones((4, 6))),
+                "sos": (["time_counter", "x"], np.ones((4, 6))),
+            },
+            coords={"time_counter": np.arange(4)},
+        )
+        ds["tos"].encoding["chunks"] = chunks_tos
+        ds["sos"].encoding["chunks"] = chunks_sos
+        # Index coordinate written with default (non-rechunked) chunks:
+        ds["time_counter"].encoding["chunks"] = (4,)
+        return ds
+
+    def test_none_rechunk_passes(self):
+        _check_chunk_sizes(self._store((1, 6), (1, 6)), rechunk=None)
+
+    def test_matching_chunks_pass(self):
+        # Index coordinate chunks (4,) must not trigger an error for time_counter=1:
+        _check_chunk_sizes(self._store((1, 6), (1, 6)), rechunk={"time_counter": 1, "x": 6})
+
+    def test_mismatched_chunks_raise(self):
+        with pytest.raises(ChunkSizeError):
+            _check_chunk_sizes(self._store((1, 6), (1, 6)), rechunk={"x": 3})
+
+    def test_heterogeneous_store_chunks(self):
+        # Dataset.chunks raises for inconsistent chunks; per-variable check identifies the mismatch:
+        store = self._store((1, 6), (1, 3))
+        with pytest.raises(ChunkSizeError):
+            _check_chunk_sizes(store, rechunk={"x": 6})
+        _check_chunk_sizes(store, rechunk={"time_counter": 1})

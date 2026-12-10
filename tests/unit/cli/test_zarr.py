@@ -1,3 +1,16 @@
+# ===================================================================
+# Copyright 2026 National Oceanography Centre
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#  http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+# ===================================================================
 """
 test_zarr.py
 
@@ -102,6 +115,7 @@ class TestCheckZarrCompatibility:
             {"uo": (["time_counter", "x"], np.ones((5, 4), dtype="float32"))},
             coords={"time_counter": np.arange(5)},
         ).chunk({"time_counter": 1, "x": 4})
+        store_ds["uo"].encoding["chunks"] = (1, 4)  # as returned by xr.open_zarr
         mocker.patch("OceanDataStore.cli.zarr._check_zarr_store", return_value=True)
         mocker.patch("OceanDataStore.cli.zarr.xr.open_zarr", return_value=store_ds)
         source_ds = xr.Dataset(
@@ -306,21 +320,50 @@ class TestUpdateZarrStore:
         with pytest.raises(AppendDimensionSizeError):
             _update_zarr_store(data=source_ds, obj_store=mock_obj_store, url=url)
 
-    def test_logs_sending_variable_for_new_dataarray(self, mock_obj_store, mocker, caplog):
-        # Test "Sending Variable" is logged when DataArray variable is not present in target store:
-        mocker.patch("OceanDataStore.cli.zarr._check_zarr_compatibility", return_value=None)
-        store_ds = self._make_dataset(np.arange(5))  # contains "tos"
-        mocker.patch("OceanDataStore.cli.zarr.xr.open_zarr", return_value=store_ds)
-        mocker.patch("OceanDataStore.cli.zarr._write_to_zarr", return_value=None)
-        source_da = xr.DataArray(
-            np.ones((5, 3), dtype="float32"),
-            dims=["time_counter", "x"],
-            coords={"time_counter": np.arange(5, 10)},
-            name="so",
+
+class TestUpdateZarrStoreLocal:
+    """
+    End-to-end updates against a local Zarr store (mock object store returns empty storage options).
+    """
+
+    @staticmethod
+    def _make_dataset(time_vals, offset=0.0):
+        # tos values encode time + offset, so misaligned writes are detectable:
+        time_vals = np.asarray(time_vals)
+        tos = np.repeat((time_vals + offset).astype("float32")[:, None], 3, axis=1)
+        return xr.Dataset({"tos": (["time_counter", "x"], tos)}, coords={"time_counter": time_vals})
+
+    @pytest.fixture
+    def url(self, tmp_path):
+        # Seed store with tos = time for time_counter = [0, ..., 4] & curated global attributes:
+        path = str(tmp_path / "store.zarr")
+        ds = self._make_dataset(np.arange(5))
+        ds.attrs = {"title": "curated", "keep": "me"}
+        ds.to_zarr(path, mode="w", zarr_format=3)
+        return path
+
+    @pytest.mark.parametrize(
+        ("source_times", "expected_tos"),
+        [
+            (np.arange(5, 7), [0, 1, 2, 3, 4, 105, 106]),
+            (np.arange(1, 3), [0, 101, 102, 3, 4]),
+            (np.arange(2, 7), [0, 1, 102, 103, 104, 105, 106]),
+        ],
+        ids=["append", "replace", "replace_and_append"],
+    )
+    @pytest.mark.parametrize("attrs", [None, {"title": "updated", "new": "x"}], ids=["no_attrs", "attrs"])
+    def test_update_values_and_preserves_store_attrs(self, mock_obj_store, url, source_times, expected_tos, attrs):
+        # Test store attrs are preserved, source-file attrs ignored & user attrs overlaid:
+        # Local paths require storage_options=None (zarr rejects unused storage_options):
+        mock_obj_store.get_storage_options.return_value = None
+        source = self._make_dataset(source_times, offset=100.0)
+        source.attrs = {"title": "from source file", "history": "source"}
+
+        _update_zarr_store(data=source, obj_store=mock_obj_store, url=url, attrs=attrs)
+
+        ds = xr.open_zarr(url)
+        assert ds.attrs == {"title": "curated", "keep": "me", **(attrs or {})}
+        # Values are float32 integers copied without arithmetic, so exact equality is justified:
+        np.testing.assert_array_equal(
+            ds["tos"].values, np.repeat(np.asarray(expected_tos, dtype="float32")[:, None], 3, axis=1)
         )
-        url = "s3://bucket/prefix"
-
-        with caplog.at_level(logging.INFO):
-            _update_zarr_store(data=source_da, obj_store=mock_obj_store, url=url)
-
-        assert "Sending Variable so" in caplog.text

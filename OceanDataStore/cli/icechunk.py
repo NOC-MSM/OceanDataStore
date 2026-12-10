@@ -34,7 +34,6 @@ from dask.distributed import Client, LocalCluster
 
 from OceanDataStore.cli.exceptions import (
     AppendDimensionError,
-    ChunkSizeError,
     DimensionNotFound,
     DimensionSizeError,
 )
@@ -42,6 +41,7 @@ from OceanDataStore.cli.object_store import DEFAULT_ICECHUNK_CONFIG, ObjectStore
 from OceanDataStore.cli.utils import (
     CaptureWarningsPlugin,
     Timer,
+    _check_chunk_sizes,
     _get_append_dim_overlap,
     _preprocess_dataset,
 )
@@ -115,10 +115,7 @@ def _check_icechunk_compatibility(
         raise AppendDimensionError(dim=append_dim)
 
     # 4. Check if specified chunks are consistent:
-    if rechunk is not None:
-        for dim, value in rechunk.items():
-            if (dim in ds_store.dims) and (value != ds_store.chunks[dim][0]):
-                raise ChunkSizeError(chunks=rechunk, store_chunks=ds_store.chunks)
+    _check_chunk_sizes(ds_store=ds_store, rechunk=rechunk)
 
 
 # ======== Define Icechunk Writer Functions ======== #
@@ -217,12 +214,14 @@ def _replace_in_icechunk(
     commit_message: str,
     branch: str = "main",
     group: str | None = None,
+    attrs: dict[str, Any] | None = None,
 ) -> None:
     """
     Replace a region of an existing IcechunkStore and commit to the repository.
 
     Variables which do not include the region dimension are dropped
-    before writing.
+    before writing. Region writes do not update global attributes, so
+    ``attrs`` (if given) are written in the same commit.
 
     Parameters
     ----------
@@ -241,6 +240,9 @@ def _replace_in_icechunk(
         Branch on which to commit data.
     group : str | None, default None
         Group in IcechunkStore in which to replace data.
+    attrs : dict[str, Any] | None, default None
+        Global attributes which replace those of the IcechunkStore group.
+        If None, global attributes are unchanged.
     """
     # === Convert DataArrays to Datasets === #
     if isinstance(data, xr.DataArray):
@@ -251,15 +253,18 @@ def _replace_in_icechunk(
     drop_list = [var for var in data.variables if append_dim not in data[var].dims]
     data = data.drop_vars(drop_list)
 
-    # === Write Data to IcechunkStore & Commit === #
+    # === Write Data (& Attributes) to IcechunkStore & Commit === #
     with Timer(action="replace", dest=dest):
         session = repo.writable_session(branch=branch)
         icechunk_xr.to_icechunk(obj=data, session=session, region=region, group=group)
+        if attrs is not None:
+            # Writing an empty Dataset in append mode replaces group attributes only:
+            icechunk_xr.to_icechunk(obj=xr.Dataset(attrs=attrs), session=session, group=group, mode="a")
         session.commit(message=commit_message)
 
 
 def _update_icechunk_store(
-    data: xr.DataArray | xr.Dataset,
+    data: xr.Dataset,
     dest: str,
     repo: icechunk.Repository,
     commit_message: str,
@@ -267,6 +272,7 @@ def _update_icechunk_store(
     group: str | None = None,
     append_dim: str = "time_counter",
     rechunk: dict[str, int] | None = None,
+    attrs: dict[str, Any] | None = None,
 ) -> None:
     """
     Update an existing IcechunkStore by replacing and/or appending values.
@@ -274,13 +280,15 @@ def _update_icechunk_store(
     Source and target values along ``append_dim`` must be strictly
     increasing. Source values less than or equal to the final target value
     must match a contiguous run of target values exactly and are replaced
-    (one commit). Remaining source values are appended (one commit). A
-    DataArray whose variable does not exist in the store is written as a
-    new variable.
+    (one commit). Remaining source values are appended (one commit).
+
+    Global attributes of the IcechunkStore are preserved: the global
+    attributes of ``data`` are ignored and ``attrs`` (if given) are
+    added to / overwrite the existing IcechunkStore attributes.
 
     Parameters
     ----------
-    data : xarray.DataArray | xarray.Dataset
+    data : xarray.Dataset
         Data used to update the existing IcechunkStore.
     dest : str
         Path to Icechunk repository in the object store.
@@ -296,6 +304,8 @@ def _update_icechunk_store(
         Dimension along which to replace and/or append data.
     rechunk : dict[str, int] | None, default None
         Mapping of dimension names to requested chunk sizes.
+    attrs : dict[str, Any] | None, default None
+        Global attributes to add to / overwrite in the IcechunkStore.
 
     Raises
     ------
@@ -306,89 +316,67 @@ def _update_icechunk_store(
         If overlapping source values do not match a contiguous run of
         IcechunkStore values.
     """
-    # Convert DataArrays to Datasets:
-    if isinstance(data, xr.DataArray):
-        var = data.name
-        ds_source = data.to_dataset()
-    else:
-        var = None
-        ds_source = data
-    label = var if var is not None else dest
-
     # Extract source & target append dimension values:
     store = repo.readonly_session(branch=branch).store
     ds_target = xr.open_zarr(store, group=group, consolidated=False)
     target_append_dim = ds_target[append_dim].values
-    source_append_dim = ds_source[append_dim].values
+    source_append_dim = data[append_dim].values
 
-    if (var in ds_target.data_vars) or (var is None):
-        # === Update existing variable in IcechunkStore === #
-        _check_icechunk_compatibility(
-            data=ds_source,
-            dest=dest,
+    # Preserve target global attributes (appending replaces group attributes):
+    ds_source = data.copy()
+    ds_source.attrs = {**ds_target.attrs, **(attrs or {})}
+
+    _check_icechunk_compatibility(
+        data=ds_source,
+        dest=dest,
+        repo=repo,
+        branch=branch,
+        append_dim=append_dim,
+        rechunk=rechunk,
+        group=group,
+    )
+    logger.info("Passed Compatibility Checks for IcechunkStore %s", dest)
+
+    # Determine overlap between source & target append dimensions:
+    target_start, n_overlap = _get_append_dim_overlap(
+        source=source_append_dim, target=target_append_dim, append_dim=append_dim, dest=dest
+    )
+    has_append = n_overlap < source_append_dim.size
+
+    # 1. Replace overlapping values in target IcechunkStore:
+    if n_overlap > 0:
+        rep_start = source_append_dim[0]
+        rep_end = source_append_dim[n_overlap - 1]
+        logger.info("Updating %s along %s from %s to %s.", dest, append_dim, rep_start, rep_end)
+        rep_commit_message = f"{commit_message} -> Updated {dest} along {append_dim} from {rep_start} to {rep_end}."
+
+        _replace_in_icechunk(
+            data=ds_source.isel({append_dim: slice(0, n_overlap)}),
             repo=repo,
+            dest=dest,
+            region={append_dim: slice(target_start, target_start + n_overlap)},
+            commit_message=rep_commit_message,
             branch=branch,
+            group=group,
+            # Region writes skip attributes -> write explicitly if no append follows:
+            attrs=ds_source.attrs if (attrs and not has_append) else None,
+        )
+
+    # 2. Append remaining source values to target IcechunkStore:
+    if has_append:
+        app_start = source_append_dim[n_overlap]
+        app_end = source_append_dim[-1]
+        logger.info("Appending to %s along %s from %s to %s.", dest, append_dim, app_start, app_end)
+        app_commit_message = f"{commit_message} -> Appended to {dest} along {append_dim} from {app_start} to {app_end}."
+
+        _append_to_icechunk(
+            data=ds_source.isel({append_dim: slice(n_overlap, None)}),
+            repo=repo,
+            dest=dest,
+            commit_message=app_commit_message,
+            branch=branch,
+            group=group,
             append_dim=append_dim,
-            rechunk=rechunk,
-            group=group,
-        )
-        logger.info("Passed Compatibility Checks for IcechunkStore %s", dest)
-
-        # Determine overlap between source & target append dimensions:
-        target_start, n_overlap = _get_append_dim_overlap(
-            source=source_append_dim, target=target_append_dim, append_dim=append_dim, dest=dest
-        )
-
-        # 1. Replace overlapping values in target IcechunkStore:
-        if n_overlap > 0:
-            rep_start = source_append_dim[0]
-            rep_end = source_append_dim[n_overlap - 1]
-            logger.info("Updating %s along %s from %s to %s.", dest, append_dim, rep_start, rep_end)
-            rep_commit_message = (
-                f"{commit_message} -> Updated {label} along {append_dim} from {rep_start} to {rep_end}."
-            )
-
-            _replace_in_icechunk(
-                data=ds_source.isel({append_dim: slice(0, n_overlap)}),
-                repo=repo,
-                dest=dest,
-                region={append_dim: slice(target_start, target_start + n_overlap)},
-                commit_message=rep_commit_message,
-                branch=branch,
-                group=group,
-            )
-
-        # 2. Append remaining source values to target IcechunkStore:
-        if n_overlap < source_append_dim.size:
-            app_start = source_append_dim[n_overlap]
-            app_end = source_append_dim[-1]
-            logger.info("Appending to %s along %s from %s to %s.", dest, append_dim, app_start, app_end)
-            app_commit_message = (
-                f"{commit_message} -> Appended to {label} along {append_dim} from {app_start} to {app_end}."
-            )
-
-            _append_to_icechunk(
-                data=ds_source.isel({append_dim: slice(n_overlap, None)}),
-                repo=repo,
-                dest=dest,
-                commit_message=app_commit_message,
-                branch=branch,
-                group=group,
-                append_dim=append_dim,
-            )
-    else:
-        # == Add new variable to IcechunkStore == #
-        logger.info("Sending Variable %s", var)
-        snd_commit_message = (
-            f"{commit_message} -> Sent {var} along {append_dim} from {source_append_dim[0]} to {source_append_dim[-1]}."
-        )
-        _write_to_icechunk(
-            data=ds_source,
-            dest=dest,
-            repo=repo,
-            commit_message=snd_commit_message,
-            branch=branch,
-            group=group,
         )
 
 
@@ -457,13 +445,19 @@ def _send_to_icechunk(
         try:
             repo = obj_store.open_icechunk_repo(**repo_kwargs)
         except icechunk.IcechunkError:
-            logger.info("Failed to open existing Icechunk repository at %s/%s", bucket, object_prefix)
+            logger.error("Failed to open existing Icechunk repository at %s/%s", bucket, object_prefix)
+            raise
     else:
         # Create new Icechunk repo:
         try:
             repo = obj_store.create_icechunk_repo(**repo_kwargs)
         except icechunk.IcechunkError:
-            logger.info("Failed to create new Icechunk repository at %s/%s", bucket, object_prefix)
+            logger.error(
+                "Failed to create new Icechunk repository at %s/%s (does a repository already exist?)",
+                bucket,
+                object_prefix,
+            )
+            raise
 
     dest = f"{bucket}/{object_prefix}"
     if variable_commits:
@@ -551,10 +545,11 @@ def _update_icechunk(
         variables = list(ds_filepath.data_vars)
     # Consider variables with append dimension only:
     variables = [var for var in variables if append_dim in ds_filepath[var].dims]
+    if len(variables) == 0:
+        raise ValueError(f"No variables to update: no selected variables include append dimension {append_dim}.")
 
-    # === Update Variables in Icechunk Repo === #
+    # === Open Existing Icechunk Repo === #
     try:
-        # Open existing Icechunk repo:
         repo = obj_store.open_icechunk_repo(
             bucket=bucket,
             prefix=object_prefix,
@@ -562,22 +557,22 @@ def _update_icechunk(
             repository_config_kwargs=icechunk_config["repository_config_kwargs"],
             storage_settings_kwargs=icechunk_config["storage_settings_kwargs"],
         )
+    except icechunk.IcechunkError as e:
+        raise FileNotFoundError(f"Failed to open Icechunk repository at {bucket}/{object_prefix}: {e}") from e
 
-        # Update dataset using single commit to the repo:
-        logger.info("Updating Dataset %s", object_prefix)
-        _update_icechunk_store(
-            data=ds_filepath[variables],
-            dest=f"{bucket}/{object_prefix}",
-            repo=repo,
-            commit_message=commit_message,
-            branch=branch,
-            group=group,
-            append_dim=append_dim,
-            rechunk=rechunk,
-        )
-
-    except icechunk.IcechunkError:
-        logger.info("Skipping Dataset: Icechunk repository does not exist at %s/%s", bucket, object_prefix)
+    # === Update Variables in Icechunk Repo === #
+    logger.info("Updating Dataset %s", object_prefix)
+    _update_icechunk_store(
+        data=ds_filepath[variables],
+        dest=f"{bucket}/{object_prefix}",
+        repo=repo,
+        commit_message=commit_message,
+        branch=branch,
+        group=group,
+        append_dim=append_dim,
+        rechunk=rechunk,
+        attrs=attrs,
+    )
 
     # Release resources to avoid memory leaks:
     ds_filepath.close()
@@ -669,6 +664,9 @@ def send_to_icechunk(
         is given without ``grid_filepath``.
     FileNotFoundError
         If a glob pattern matches no files.
+    icechunk.IcechunkError
+        If the Icechunk repository cannot be created (e.g., it already
+        exists and ``exists=False``) or opened.
     """
     # === Default Arguments === #
     if append_dim is None:
@@ -706,7 +704,7 @@ def send_to_icechunk(
         with LocalCluster(**dask_cluster_kwargs) as cluster, Client(cluster) as client:
             logger.info(
                 "Created LocalCluster with %s workers @ Client: %s",
-                dask_cluster_kwargs["n_workers"],
+                dask_cluster_kwargs.get("n_workers"),
                 client.dashboard_link,
             )
             # Catch UserWarnings when rechunking data:
@@ -746,8 +744,10 @@ def update_icechunk(
     Source values overlapping the repository along ``append_dim`` must match a
     contiguous run of repository values and are replaced; remaining values are
     appended.
-    
-    Only variables including ``append_dim`` are updated.
+
+    Only variables including ``append_dim`` are updated. Global attributes
+    of the repository are preserved (global attributes of the source files
+    are ignored); ``attrs`` are added to / overwrite them.
 
     Parameters
     ----------
@@ -778,7 +778,7 @@ def update_icechunk(
         Mapping of dimension names to chunk sizes. Must be consistent
         with the chunks of the existing repository.
     attrs : dict[str, Any] | None, default None
-        Global attributes to add to the dataset.
+        Global attributes to add to / overwrite in the existing repository.
     branch : str | None, default None
         Branch on which to commit data. If None, 'main' is used.
     commit_message : str | None, default None
@@ -798,7 +798,10 @@ def update_icechunk(
     Raises
     ------
     FileNotFoundError
-        If a glob pattern matches no files or the store does not exist.
+        If a glob pattern matches no files or the repository / store
+        does not exist.
+    ValueError
+        If none of the selected variables include ``append_dim``.
     DimensionSizeError
         If a non-append dimension differs in size from the repository.
     DimensionNotFound
@@ -848,7 +851,7 @@ def update_icechunk(
         with LocalCluster(**dask_cluster_kwargs) as cluster, Client(cluster) as client:
             logger.info(
                 "Created LocalCluster with %s workers @ Client: %s",
-                dask_cluster_kwargs["n_workers"],
+                dask_cluster_kwargs.get("n_workers"),
                 client.dashboard_link,
             )
             # Catch UserWarnings when rechunking data:

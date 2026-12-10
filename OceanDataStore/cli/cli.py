@@ -83,11 +83,15 @@ def process_action(args: argparse.Namespace) -> None:
     Raises
     ------
     ValueError
-        If a Dask or Icechunk JSON configuration is missing required keys.
+        If ``--filepaths`` is missing for a send / update action, or a
+        Dask or Icechunk JSON configuration is missing required keys.
     NotImplementedError
         If the selected action is not implemented.
     """
     # === Process Arguments === #
+    if ("send" in args.action or "update" in args.action) and (args.filepaths is None):
+        raise ValueError(f"-f/--filepaths is required for action '{args.action}'.")
+
     if args.dask_config_json is None:
         dask_config = {"config_kwargs": None, "cluster_kwargs": None}
     else:
@@ -119,7 +123,7 @@ def process_action(args: argparse.Namespace) -> None:
         "dask_config_kwargs": dask_config["config_kwargs"],
         "dask_cluster_kwargs": dask_config["cluster_kwargs"],
     }
-    zarr_kwargs = {"client": None, "zarr_version": int(args.zarr_version)}
+    zarr_kwargs = {"client": None, "zarr_version": args.zarr_version}
     icechunk_kwargs = {
         "branch": args.branch,
         "commit_message": args.commit_message,

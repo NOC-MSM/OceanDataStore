@@ -134,6 +134,7 @@ class ObjectStoreS3(s3fs.S3FileSystem):
         for key in ["token", "secret", "endpoint_url"]:
             if key not in store_credentials:
                 logger.warning('"%s" not included in the JSON credentials file -> value will be set to None.', key)
+                store_credentials[key] = None
 
         return store_credentials
 

@@ -32,7 +32,6 @@ from dask.distributed import Client, LocalCluster
 
 from OceanDataStore.cli.exceptions import (
     AppendDimensionError,
-    ChunkSizeError,
     DimensionNotFound,
     DimensionSizeError,
     ObjectNotFound,
@@ -42,6 +41,7 @@ from OceanDataStore.cli.utils import (
     CaptureWarningsPlugin,
     CloseClientSessionPlugin,
     Timer,
+    _check_chunk_sizes,
     _get_append_dim_overlap,
     _preprocess_dataset,
 )
@@ -190,10 +190,7 @@ def _check_zarr_compatibility(
         raise AppendDimensionError(dim=append_dim)
 
     # 5. Check if specified chunks are compatible:
-    if rechunk is not None:
-        for dim, value in rechunk.items():
-            if (dim in ds_store.dims) and (value != ds_store.chunks[dim][0]):
-                raise ChunkSizeError(chunks=rechunk, store_chunks=ds_store.chunks)
+    _check_chunk_sizes(ds_store=ds_store, rechunk=rechunk)
 
 
 # ======== Define Zarr Writer Functions ======== #
@@ -280,12 +277,14 @@ def _replace_in_zarr(
     url: str,
     region: dict[str, slice],
     version: int = 3,
+    attrs: dict[str, Any] | None = None,
 ) -> None:
     """
     Replace a region of an existing Zarr store in object storage.
 
     Variables which do not include the region dimension are dropped
-    before writing.
+    before writing. Region writes do not update global attributes, so
+    ``attrs`` (if given) are written afterwards.
 
     Parameters
     ----------
@@ -300,6 +299,9 @@ def _replace_in_zarr(
         Zarr store to replace.
     version : int, default 3
         Zarr format version of the store.
+    attrs : dict[str, Any] | None, default None
+        Global attributes which replace those of the Zarr store. If None,
+        global attributes are unchanged.
     """
     # Drop variables w/o append dimension:
     append_dim = next(iter(region.keys()))
@@ -315,15 +317,24 @@ def _replace_in_zarr(
             region=region,
             zarr_format=version,
         )
+        if attrs is not None:
+            # Writing an empty Dataset in append mode replaces store attributes only:
+            xr.Dataset(attrs=attrs).to_zarr(
+                store=url,
+                storage_options=obj_store.get_storage_options(set_async=True),
+                mode="a",
+                zarr_format=version,
+            )
 
 
 def _update_zarr_store(
-    data: xr.DataArray | xr.Dataset,
+    data: xr.Dataset,
     obj_store: ObjectStoreS3,
     url: str,
     append_dim: str = "time_counter",
     rechunk: dict[str, int] | None = None,
     version: int = 3,
+    attrs: dict[str, Any] | None = None,
 ) -> None:
     """
     Update an existing Zarr store by replacing and/or appending values.
@@ -331,12 +342,15 @@ def _update_zarr_store(
     Source and target values along ``append_dim`` must be strictly
     increasing. Source values less than or equal to the final target value
     must match a contiguous run of target values exactly and are replaced.
-    Remaining source values are appended. A DataArray whose variable does
-    not exist in the store is written as a new variable.
+    Remaining source values are appended.
+
+    Global attributes of the Zarr store are preserved: the global
+    attributes of ``data`` are ignored and ``attrs`` (if given) are
+    added to / overwrite the existing store attributes.
 
     Parameters
     ----------
-    data : xarray.DataArray | xarray.Dataset
+    data : xarray.Dataset
         Data used to update the existing Zarr store.
     obj_store : ObjectStoreS3
         Object store filesystem.
@@ -348,6 +362,8 @@ def _update_zarr_store(
         Mapping of dimension names to requested chunk sizes.
     version : int, default 3
         Zarr format version of the store.
+    attrs : dict[str, Any] | None, default None
+        Global attributes to add to / overwrite in the Zarr store.
 
     Raises
     ------
@@ -358,17 +374,9 @@ def _update_zarr_store(
         If overlapping source values do not match a contiguous run of
         store values.
     """
-    # Convert DataArrays to Datasets:
-    if isinstance(data, xr.DataArray):
-        var = data.name
-        ds_source = data.to_dataset()
-    else:
-        var = None
-        ds_source = data
-
     # Check source Dataset compatibility with existing store:
     _check_zarr_compatibility(
-        data=ds_source,
+        data=data,
         obj_store=obj_store,
         url=url,
         append_dim=append_dim,
@@ -383,57 +391,53 @@ def _update_zarr_store(
         zarr_format=version,
     )
 
-    if (var in ds_target.data_vars) or (var is None):
-        # === Update existing Zarr store === #
-        # Extract source & target append dimension values:
-        target_append_dim = ds_target[append_dim].values
-        source_append_dim = ds_source[append_dim].values
+    # Preserve target global attributes (appending replaces store attributes):
+    ds_source = data.copy()
+    ds_source.attrs = {**ds_target.attrs, **(attrs or {})}
 
-        # Determine overlap between source & target append dimensions:
-        target_start, n_overlap = _get_append_dim_overlap(
-            source=source_append_dim, target=target_append_dim, append_dim=append_dim, dest=url
+    # Extract source & target append dimension values:
+    target_append_dim = ds_target[append_dim].values
+    source_append_dim = ds_source[append_dim].values
+
+    # Determine overlap between source & target append dimensions:
+    target_start, n_overlap = _get_append_dim_overlap(
+        source=source_append_dim, target=target_append_dim, append_dim=append_dim, dest=url
+    )
+    has_append = n_overlap < source_append_dim.size
+
+    # 1. Replace overlapping values in target store:
+    if n_overlap > 0:
+        logger.info(
+            "Updating %s along %s from %s to %s.",
+            url,
+            append_dim,
+            source_append_dim[0],
+            source_append_dim[n_overlap - 1],
         )
-
-        # 1. Replace overlapping values in target store:
-        if n_overlap > 0:
-            logger.info(
-                "Updating %s along %s from %s to %s.",
-                url,
-                append_dim,
-                source_append_dim[0],
-                source_append_dim[n_overlap - 1],
-            )
-            _replace_in_zarr(
-                data=ds_source.isel({append_dim: slice(0, n_overlap)}),
-                obj_store=obj_store,
-                url=url,
-                region={append_dim: slice(target_start, target_start + n_overlap)},
-                version=version,
-            )
-
-        # 2. Append remaining source values to target store:
-        if n_overlap < source_append_dim.size:
-            logger.info(
-                "Appending to %s along %s from %s to %s.",
-                url,
-                append_dim,
-                source_append_dim[n_overlap],
-                source_append_dim[-1],
-            )
-            _append_to_zarr(
-                data=ds_source.isel({append_dim: slice(n_overlap, None)}),
-                obj_store=obj_store,
-                url=url,
-                append_dim=append_dim,
-                version=version,
-            )
-    else:
-        # == Add new variable to Zarr store == #
-        logger.info("Sending Variable %s", var)
-        _write_to_zarr(
-            data=ds_source,
+        _replace_in_zarr(
+            data=ds_source.isel({append_dim: slice(0, n_overlap)}),
             obj_store=obj_store,
             url=url,
+            region={append_dim: slice(target_start, target_start + n_overlap)},
+            version=version,
+            # Region writes skip attributes -> write explicitly if no append follows:
+            attrs=ds_source.attrs if (attrs and not has_append) else None,
+        )
+
+    # 2. Append remaining source values to target store:
+    if has_append:
+        logger.info(
+            "Appending to %s along %s from %s to %s.",
+            url,
+            append_dim,
+            source_append_dim[n_overlap],
+            source_append_dim[-1],
+        )
+        _append_to_zarr(
+            data=ds_source.isel({append_dim: slice(n_overlap, None)}),
+            obj_store=obj_store,
+            url=url,
+            append_dim=append_dim,
             version=version,
         )
 
@@ -560,6 +564,8 @@ def _update_zarr(
         variables = list(ds_filepath.data_vars)
     # Consider variables with append dimension only:
     variables = [var for var in variables if append_dim in ds_filepath[var].dims]
+    if len(variables) == 0:
+        raise ValueError(f"No variables to update: no selected variables include append dimension {append_dim}.")
 
     # === Update Existing Zarr store === #
     url = f"s3://{bucket}/{object_prefix}"
@@ -571,6 +577,7 @@ def _update_zarr(
         append_dim=append_dim,
         rechunk=rechunk,
         version=zarr_version,
+        attrs=attrs,
     )
 
     # Release resources to avoid memory leaks:
@@ -689,7 +696,7 @@ def send_to_zarr(
         with LocalCluster(**dask_cluster_kwargs) as cluster, Client(cluster) as local_client:
             logger.info(
                 "Created LocalCluster with %s workers @ Client: %s",
-                dask_cluster_kwargs["n_workers"],
+                dask_cluster_kwargs.get("n_workers"),
                 local_client.dashboard_link,
             )
             # Register plugins: capture UserWarnings when rechunking data & close aiohttp.ClientSessions:
@@ -728,8 +735,10 @@ def update_zarr(
     increasing. Source values overlapping the store along ``append_dim``
     must match a contiguous run of store values and are replaced;
     remaining values are appended.
-    
-    Only variables including ``append_dim`` are updated.
+
+    Only variables including ``append_dim`` are updated. Global attributes
+    of the store are preserved (global attributes of the source files are
+    ignored); ``attrs`` are added to / overwrite them.
 
     Parameters
     ----------
@@ -758,7 +767,7 @@ def update_zarr(
         Mapping of dimension names to chunk sizes. Must be consistent
         with the chunks of the existing store.
     attrs : dict[str, Any] | None, default None
-        Global attributes to add to the dataset.
+        Global attributes to add to / overwrite in the existing store.
     client : dask.distributed.Client | None, default None
         Existing dask Client. Note that this client is shut down on completion.
     dask_config_kwargs : dict[str, Any] | None, default None
@@ -775,6 +784,8 @@ def update_zarr(
     ------
     ObjectNotFound
         If no store exists at the destination.
+    ValueError
+        If none of the selected variables include ``append_dim``.
     DimensionSizeError
         If a non-append dimension differs in size from the store.
     DimensionNotFound
@@ -829,7 +840,7 @@ def update_zarr(
         with LocalCluster(**dask_cluster_kwargs) as cluster, Client(cluster) as local_client:
             logger.info(
                 "Created LocalCluster with %s workers @ Client: %s",
-                dask_cluster_kwargs["n_workers"],
+                dask_cluster_kwargs.get("n_workers"),
                 local_client.dashboard_link,
             )
             # Register plugins: capture UserWarnings when rechunking data & close aiohttp.ClientSessions:
