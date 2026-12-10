@@ -125,6 +125,7 @@ def _check_icechunk_compatibility(
 # ======== Define Icechunk Writer Functions ======== #
 def _write_to_icechunk(
     data: xr.DataArray | xr.Dataset,
+    attrs: dict | None,
     dest: str,
     repo: icechunk.Repository,
     commit_message: str,
@@ -138,6 +139,8 @@ def _write_to_icechunk(
     ----------
     data : xarray.DataArray | xarray.Dataset
         Data to write to the IcechunkStore.
+    attrs : dict | None
+        Global attributes to write to the IcechunkStore group.
     dest : str
         Path to Icechunk repository in the object store.
     repo : icechunk.Repository
@@ -156,7 +159,11 @@ def _write_to_icechunk(
     else:
         var = None
 
-    # === Write Data to IcechunkStore & Commit === #
+    # === Update Dataset Attributes === #
+    if attrs is not None:
+        data.attrs.update(attrs)
+
+    # === Write Data & Attributes to IcechunkStore & Commit === #
     with Timer(action="send", dest=dest, var=var):
         session = repo.writable_session(branch=branch)
         icechunk_xr.to_icechunk(data, session=session, group=group, mode="a")
@@ -502,6 +509,7 @@ def _send_to_icechunk(
 
             _write_to_icechunk(
                 data=ds_filepath[var],
+                attrs=dict(ds_filepath.attrs),
                 dest=dest,
                 repo=repo,
                 commit_message=snd_commit_message,

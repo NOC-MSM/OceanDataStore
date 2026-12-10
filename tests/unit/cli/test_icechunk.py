@@ -168,7 +168,7 @@ class TestWriteToIcechunk:
         )
 
         with caplog.at_level(logging.INFO):
-            _write_to_icechunk(data=da, dest=dest, repo=mock_repo, commit_message="test commit")
+            _write_to_icechunk(data=da, attrs=None, dest=dest, repo=mock_repo, commit_message="test commit")
 
         mock_to_icechunk.assert_called_once()
         assert "Completed: Sent tos to store s3://bucket/prefix in" in caplog.text
@@ -186,7 +186,7 @@ class TestWriteToIcechunk:
         )
 
         with caplog.at_level(logging.INFO):
-            _write_to_icechunk(data=ds, dest=dest, repo=mock_repo, commit_message="test commit")
+            _write_to_icechunk(data=ds, attrs=None, dest=dest, repo=mock_repo, commit_message="test commit")
 
         mock_to_icechunk.assert_called_once()
         assert "Completed: Sent dataset to store s3://bucket/prefix in" in caplog.text
