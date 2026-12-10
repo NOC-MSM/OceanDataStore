@@ -37,7 +37,7 @@ dependencies = [
   ]
 
 [project.optional-dependencies]
-tests = ["pytest >=8.3.3", "pytest-mock >= 3.15.1"]
+tests = ["pytest >=8.3.3", "pytest-mock >= 3.15.1", "cftime >=1.6.5,<2"]
 
 [project.urls]
 Home = "https://github.com/NOC-MSM/OceanDataStore"

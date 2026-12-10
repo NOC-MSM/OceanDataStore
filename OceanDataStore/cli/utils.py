@@ -27,12 +27,17 @@ import glob
 import logging
 import time
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Self
 
+import numpy as np
 import s3fs
 import xarray as xr
 from distributed.diagnostics.plugin import WorkerPlugin
 
+from OceanDataStore.cli.exceptions import (
+    AppendDimensionOrderError,
+    AppendDimensionSizeError,
+)
 from OceanDataStore.cli.object_store import ObjectStoreS3
 
 if TYPE_CHECKING:
@@ -101,7 +106,7 @@ class Timer:
             raise ValueError("Invalid action: must be 'send', 'replace' or 'append'.")
         self.dest = dest
 
-    def __enter__(self) -> Timer:
+    def __enter__(self) -> Self:
         """Start the timer."""
         self.t_start = time.perf_counter()
         return self
@@ -120,6 +125,76 @@ class Timer:
             self.dest.replace("s3://", ""),
             self.t_end - self.t_start,
         )
+
+
+def _get_append_dim_overlap(
+    source: np.ndarray,
+    target: np.ndarray,
+    append_dim: str,
+    dest: str,
+) -> tuple[int, int]:
+    """
+    Determine the overlap of source and target values along the append dimension.
+
+    Source values less than or equal to the final target value must match
+    a contiguous run of target values exactly. These are replaced in the
+    target, and any remaining source values are appended.
+
+    Ordering uses element-wise comparison (not ``np.diff``), so numeric,
+    ``datetime64`` and cftime object arrays are all supported.
+
+    Parameters
+    ----------
+    source : numpy.ndarray
+        1-D source values along the append dimension.
+    target : numpy.ndarray
+        1-D target store values along the append dimension.
+    append_dim : str
+        Name of the append dimension.
+    dest : str
+        Path to the target store (used in error messages).
+
+    Returns
+    -------
+    tuple[int, int]
+        ``(target_start, n_overlap)``: replace
+        ``target[target_start:target_start + n_overlap]`` with
+        ``source[:n_overlap]``, then append ``source[n_overlap:]``.
+        A pure append returns ``(target.size, 0)``.
+
+    Raises
+    ------
+    AppendDimensionOrderError
+        If the source or target values are not strictly increasing.
+    AppendDimensionSizeError
+        If overlapping source values do not exactly match a contiguous
+        run of target values.
+    """
+    # Strictly increasing (NaT / NaN compare False & are rejected):
+    if not np.all(target[1:] > target[:-1]):
+        raise AppendDimensionOrderError(dim=append_dim, object_name=dest)
+    if not np.all(source[1:] > source[:-1]):
+        raise AppendDimensionOrderError(dim=append_dim, object_name="source data")
+
+    # Source is strictly increasing, so overlapping values are a leading prefix:
+    n_overlap = int(np.count_nonzero(source <= target[-1]))
+    if n_overlap == 0:
+        return target.size, 0
+
+    # Locate first overlapping source value in target:
+    start = np.flatnonzero(target == source[0])
+    if start.size == 0:
+        raise AppendDimensionSizeError(dim=append_dim, size=n_overlap, expected_size=0)
+    target_start = int(start[0])
+
+    # Overlapping source values must match a contiguous run of target values:
+    window = target[target_start : target_start + n_overlap]
+    matches = window == source[: window.size]
+    n_matched = window.size if np.all(matches) else int(np.argmin(matches))
+    if n_matched != n_overlap:
+        raise AppendDimensionSizeError(dim=append_dim, size=n_overlap, expected_size=n_matched)
+
+    return target_start, n_overlap
 
 
 def _preprocess_dataset(

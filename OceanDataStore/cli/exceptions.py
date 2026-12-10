@@ -60,6 +60,22 @@ class AppendDimensionError(OceanDataStoreError):
         super().__init__(f"Cannot prepend to existing values along append dimension {dim}.")
 
 
+class AppendDimensionOrderError(OceanDataStoreError):
+    """
+    Exception raised when values along the append dimension are not strictly increasing.
+
+    Parameters
+    ----------
+    dim : str
+        Name of the append dimension.
+    object_name : str
+        Name of the data (e.g., store path or 'source data') with unordered values.
+    """
+
+    def __init__(self, dim: str, object_name: str) -> None:
+        super().__init__(f"Values along append dimension {dim} in {object_name} are not strictly increasing.")
+
+
 class DimensionNotFound(OceanDataStoreError):
     """
     Exception raised when a dimension is missing from an existing store.

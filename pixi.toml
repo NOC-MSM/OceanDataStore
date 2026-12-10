@@ -42,6 +42,7 @@ python = "3.13.*"
 [feature.test.pypi-dependencies]
 pytest = "*"
 pytest-mock = "*"
+cftime = ">=1.6.5,<2"
 
 [feature.test.tasks]
 tests = { cmd = "pytest --maxfail=1 --disable-warnings --tb=short", description = "Run OceanDataStore unit tests using pytest." }

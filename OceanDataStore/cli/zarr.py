@@ -27,13 +27,11 @@ import warnings
 from typing import Any
 
 import dask
-import numpy as np
 import xarray as xr
 from dask.distributed import Client, LocalCluster
 
 from OceanDataStore.cli.exceptions import (
     AppendDimensionError,
-    AppendDimensionSizeError,
     ChunkSizeError,
     DimensionNotFound,
     DimensionSizeError,
@@ -44,6 +42,7 @@ from OceanDataStore.cli.utils import (
     CaptureWarningsPlugin,
     CloseClientSessionPlugin,
     Timer,
+    _get_append_dim_overlap,
     _preprocess_dataset,
 )
 
@@ -205,7 +204,7 @@ def _write_to_zarr(
     version: int = 3,
 ) -> None:
     """
-    Write data to a new Zarr store in cloud object storage.
+    Write data to a new Zarr store in object storage.
 
     If a store already exists at ``url``, writing is skipped.
 
@@ -249,7 +248,7 @@ def _append_to_zarr(
     version: int = 3,
 ) -> None:
     """
-    Append data to an existing Zarr store in cloud object storage.
+    Append data to an existing Zarr store in object storage.
 
     Parameters
     ----------
@@ -283,7 +282,7 @@ def _replace_in_zarr(
     version: int = 3,
 ) -> None:
     """
-    Replace a region of an existing Zarr store in cloud object storage.
+    Replace a region of an existing Zarr store in object storage.
 
     Variables which do not include the region dimension are dropped
     before writing.
@@ -329,9 +328,11 @@ def _update_zarr_store(
     """
     Update an existing Zarr store by replacing and/or appending values.
 
-    Source values which overlap the store along ``append_dim`` are
-    replaced and remaining source values are appended. A DataArray whose
-    variable does not exist in the store is written as a new variable.
+    Source and target values along ``append_dim`` must be strictly
+    increasing. Source values less than or equal to the final target value
+    must match a contiguous run of target values exactly and are replaced.
+    Remaining source values are appended. A DataArray whose variable does
+    not exist in the store is written as a new variable.
 
     Parameters
     ----------
@@ -350,8 +351,12 @@ def _update_zarr_store(
 
     Raises
     ------
+    AppendDimensionOrderError
+        If source or target values along ``append_dim`` are not strictly
+        increasing.
     AppendDimensionSizeError
-        If overlapping source values are not all found in the store.
+        If overlapping source values do not match a contiguous run of
+        store values.
     """
     # Convert DataArrays to Datasets:
     if isinstance(data, xr.DataArray):
@@ -384,63 +389,39 @@ def _update_zarr_store(
         target_append_dim = ds_target[append_dim].values
         source_append_dim = ds_source[append_dim].values
 
-        # Determine intersection between source & target append dimensions:
-        intersect_append_dim = np.intersect1d(source_append_dim, target_append_dim)
+        # Determine overlap between source & target append dimensions:
+        target_start, n_overlap = _get_append_dim_overlap(
+            source=source_append_dim, target=target_append_dim, append_dim=append_dim, dest=url
+        )
 
-        if intersect_append_dim.size != 0:
-            # == Intersection exists -> replace overlapping values in target store == #
-
-            # Ensure all overlapping values exist along target append dimension:
-            overlap_append_dim = (source_append_dim <= target_append_dim[-1]).sum()
-            if intersect_append_dim.size != overlap_append_dim:
-                raise AppendDimensionSizeError(
-                    dim=append_dim, size=overlap_append_dim, expected_size=intersect_append_dim.size
-                )
-
-            # Determine source and target append dimension indices of overlap:
-            target_ind_min = np.flatnonzero(target_append_dim == source_append_dim[0])[0]
-            target_ind_max = target_append_dim.size
-            source_ind_min = 0
-            source_ind_max = target_ind_max - target_ind_min
-            source_ind_size = source_append_dim.size
-
-            # 1. Replace overlapping values in target store:
+        # 1. Replace overlapping values in target store:
+        if n_overlap > 0:
             logger.info(
                 "Updating %s along %s from %s to %s.",
                 url,
                 append_dim,
-                target_append_dim[target_ind_min],
-                target_append_dim[target_ind_max - 1],
+                source_append_dim[0],
+                source_append_dim[n_overlap - 1],
             )
             _replace_in_zarr(
-                data=ds_source.isel({append_dim: slice(source_ind_min, source_ind_max)}),
+                data=ds_source.isel({append_dim: slice(0, n_overlap)}),
                 obj_store=obj_store,
                 url=url,
-                region={append_dim: slice(target_ind_min, target_ind_max)},
+                region={append_dim: slice(target_start, target_start + n_overlap)},
                 version=version,
             )
 
-            # 2. Append new values to target store:
-            if source_ind_size > source_ind_max:
-                logger.info(
-                    "Appending to %s along %s from %s to %s.",
-                    url,
-                    append_dim,
-                    source_append_dim[source_ind_max],
-                    source_append_dim[source_ind_size - 1],
-                )
-                _append_to_zarr(
-                    data=ds_source.isel({append_dim: slice(source_ind_max, source_ind_size)}),
-                    obj_store=obj_store,
-                    url=url,
-                    append_dim=append_dim,
-                    version=version,
-                )
-
-        else:
-            # == No intersection -> append all source values to target store == #
+        # 2. Append remaining source values to target store:
+        if n_overlap < source_append_dim.size:
+            logger.info(
+                "Appending to %s along %s from %s to %s.",
+                url,
+                append_dim,
+                source_append_dim[n_overlap],
+                source_append_dim[-1],
+            )
             _append_to_zarr(
-                data=ds_source,
+                data=ds_source.isel({append_dim: slice(n_overlap, None)}),
                 obj_store=obj_store,
                 url=url,
                 append_dim=append_dim,
@@ -472,7 +453,7 @@ def _send_to_zarr(
     zarr_version: int = 3,
 ) -> None:
     """
-    Write data to a new Zarr store in cloud object storage.
+    Write data to a new Zarr store in object storage.
 
     See ``send_to_zarr`` for a description of the parameters.
     ``parallel`` determines whether files are opened and preprocessed
@@ -539,7 +520,7 @@ def _update_zarr(
     zarr_version: int = 3,
 ) -> None:
     """
-    Update an existing Zarr store in cloud object storage.
+    Update an existing Zarr store in object storage.
 
     See ``update_zarr`` for a description of the parameters.
     ``parallel`` determines whether files are opened and preprocessed
@@ -614,7 +595,7 @@ def send_to_zarr(
     zarr_version: int = 3,
 ) -> None:
     """
-    Write data to a new Zarr store in cloud object storage.
+    Write data to a new Zarr store in object storage.
 
     Optionally uses an existing dask Client or a new dask LocalCluster to
     open, preprocess and write data. If a store already exists at the
@@ -741,12 +722,14 @@ def update_zarr(
     zarr_version: int = 3,
 ) -> None:
     """
-    Update data in an existing Zarr store in cloud object storage.
+    Update data in an existing Zarr store in object storage.
 
-    Source values overlapping the store along ``append_dim`` are
-    replaced and remaining values are appended. Only variables including
-    ``append_dim`` are updated. Optionally uses an existing dask Client
-    or a new dask LocalCluster.
+    Source and store values along ``append_dim`` must be strictly
+    increasing. Source values overlapping the store along ``append_dim``
+    must match a contiguous run of store values and are replaced;
+    remaining values are appended.
+    
+    Only variables including ``append_dim`` are updated.
 
     Parameters
     ----------
@@ -798,8 +781,12 @@ def update_zarr(
         If a non-append dimension is missing from the store.
     AppendDimensionError
         If the source data starts before the store along ``append_dim``.
+    AppendDimensionOrderError
+        If source or store values along ``append_dim`` are not strictly
+        increasing.
     AppendDimensionSizeError
-        If overlapping source values are not all found in the store.
+        If overlapping source values do not match a contiguous run of
+        store values.
     ChunkSizeError
         If ``rechunk`` differs from the store chunks.
     """

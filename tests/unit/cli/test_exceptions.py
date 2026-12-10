@@ -7,6 +7,7 @@ import pytest
 
 from OceanDataStore.cli.exceptions import (
     AppendDimensionError,
+    AppendDimensionOrderError,
     AppendDimensionSizeError,
     ChunkSizeError,
     DimensionNotFound,
@@ -21,6 +22,7 @@ from OceanDataStore.cli.exceptions import (
     [
         ObjectNotFound("obj"),
         AppendDimensionError("time_counter"),
+        AppendDimensionOrderError("time_counter", "obj"),
         DimensionNotFound("depth", "obj"),
         DimensionSizeError("x", 3, 4),
         AppendDimensionSizeError("time_counter", 5, 3),
@@ -41,6 +43,13 @@ def test_AppendDimensionError():
     exc = AppendDimensionError("time_counter")
     assert isinstance(exc, Exception)
     assert "time_counter" in str(exc)
+
+
+def test_AppendDimensionOrderError():
+    exc = AppendDimensionOrderError(dim="time_counter", object_name="my_store")
+    assert isinstance(exc, Exception)
+    assert "dimension time_counter in my_store" in str(exc)
+    assert "not strictly increasing" in str(exc)
 
 
 def test_DimensionNotFound():
