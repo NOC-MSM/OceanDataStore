@@ -16,13 +16,14 @@ Sends one annual-mean T-grid output file from the eORCA1 ERA-5 v1 simulation to 
 # -- Input arguments -- #
 filepath_grid=/path/to/model/domain_cfg.nc
 filepath_gridT=/path/to/npd/model/data/eORCA1_ERA5_1y_grid_T_1976-1976.nc
-store_credentials_json=.../jasmin_os_credentials.json
+credentials_file=$HOME/.aws/credentials
+profile=jasmin
 bucket=npd-eorca1-era5
 prefix=T1y
 append_dim=time_counter
 
 # -- Send eORCA1 ERA-5 annual mean outputs to object store -- #
-ods send_to_zarr -f "$filepath_gridT" -c "$store_credentials_json" -b "$bucket" -p $prefix \
+ods send_to_zarr -f "$filepath_gridT" -c "$credentials_file" --profile "$profile" -b "$bucket" -p $prefix \
                  -gf "$filepath_grid" -uc '{"nav_lon":"glamt", "nav_lat":"gphit"}' \
                  -ad $append_dim -vs \
                  -cs '{"x":360,"y":331,"deptht":25}'
@@ -42,14 +43,15 @@ Sends the full eORCA1 ERA-5 v1 annual-mean T-grid time series (all years) to ind
 # -- Input arguments -- #
 filepath_grid=/dssgfs01/scratch/npd/simulations/Domains/eORCA1/domain_cfg.nc
 filepath_gridT=/dssgfs01/scratch/npd/simulations/eORCA1_ERA5_v1/eORCA1_ERA5_1y_grid_T_*.nc
-store_credentials_json=..../jasmin_os_credentials.json
+credentials_file=$HOME/.aws/credentials
+profile=jasmin
 dask_config_json=..../dask_config.json
 bucket=npd-eorca1-era5
 prefix=T1y
 append_dim=time_counter
 
 # -- Send eORCA1 ERA-5 annual mean outputs to JASMIN OS -- #
-ods send_to_zarr -f $filepath_gridT -c $store_credentials_json -b $bucket -p $prefix \
+ods send_to_zarr -f $filepath_gridT -c $credentials_file --profile $profile -b $bucket -p $prefix \
                  -gf $filepath_grid -uc '{"nav_lon":"glamt", "nav_lat":"gphit"}' \
                  -cs '{"x":360,"y":331,"deptht":25}' -ad $append_dim -vs \
                  -dc $dask_config_json
@@ -71,13 +73,14 @@ Appends a new annual-mean T-grid file (year 1977) to the Zarr store created in E
 # -- Input arguments -- #
 filepath_grid=/path/to/model/domain_cfg.nc
 filepath_gridT=/path/to/npd/model/data/eORCA1_ERA5_1y_grid_T_1977-1977.nc
-store_credentials_json=.../jasmin_os_credentials.json
+credentials_file=$HOME/.aws/credentials
+profile=jasmin
 bucket=npd-eorca1-era5
 prefix=T1y
 append_dim=time_counter
 
 # -- Update eORCA1 ERA-5 annual mean Zarr store -- #
-ods update_zarr -f "$filepath_gridT" -c "$store_credentials_json" -b "$bucket" -p $prefix \
+ods update_zarr -f "$filepath_gridT" -c "$credentials_file" --profile "$profile" -b "$bucket" -p $prefix \
                 -gf "$filepath_grid" -uc '{"nav_lon":"glamt", "nav_lat":"gphit"}' \
                 -a $append_dim -cs '{"x":360,"y":331,"deptht":25}'
 ```
@@ -96,14 +99,15 @@ Updates the eORCA1 ERA-5 v1 T-grid Zarr stores with a batch of new annual-mean f
 # -- Input arguments -- #
 filepath_grid=/dssgfs01/scratch/npd/simulations/Domains/eORCA1/domain_cfg.nc
 filepath_gridT=/dssgfs01/scratch/npd/simulations/eORCA1_ERA5_v1/eORCA1_ERA5_1y_grid_T_*.nc
-store_credentials_json=..../jasmin_os_credentials.json
+credentials_file=$HOME/.aws/credentials
+profile=jasmin
 dask_config_json=..../dask_config.json
 bucket=npd-eorca1-era5
 prefix=T1y
 append_dim=time_counter
 
 # -- Update eORCA1 ERA-5 annual mean Zarr stores in parallel -- #
-ods update_zarr -f $filepath_gridT -c $store_credentials_json -b $bucket -p $prefix \
+ods update_zarr -f $filepath_gridT -c $credentials_file --profile $profile -b $bucket -p $prefix \
                 -gf $filepath_grid -uc '{"nav_lon":"glamt", "nav_lat":"gphit"}' \
                 -cs '{"x":360,"y":331,"deptht":25}' -ad $append_dim -vs \
                 -dc $dask_config_json

@@ -52,7 +52,7 @@ Write and update data to S3-compatible object stores (e.g. [**JASMIN Object Stor
 
 ---
 
-### :material-cloud-download: Analyse — OceanDataCatalog
+### :material-cloud-download: Discover & Analyse Data — OceanDataCatalog
 
 Search and access [ARCO](https://doi.org/10.1109/MCSE.2021.3059437) ocean datacubes as familar [xarray](https://docs.xarray.dev/en/stable/) Datasets or Icechunk repositories:
 

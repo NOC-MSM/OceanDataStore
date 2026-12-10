@@ -6,7 +6,6 @@
 |---|---|---|
 | action | | Specify the action: `send_to_zarr`, `send_to_icechunk`, `update_zarr`, `update_icechunk` or `list`. |
 | `--filepaths` | `-f` | Paths to the files to send or update. Not required for the `list` action. |
-| `--credentials` | `-c` | Path to the JSON file containing the credentials for the object store. |
 | `--bucket` | `-b` | Bucket name. |
 
 ### Optional Arguments
@@ -14,6 +13,9 @@
 | Flag | Short Version | Description |
 |---|---|---|
 | `--prefix` | `-p` | Object prefix (default=`None`). |
+| `--credentials-file` | `-c` | Path to the AWS-style credentials file for the object store (default=`None`). If not provided, `$AWS_SHARED_CREDENTIALS_FILE` or `~/.aws/credentials` is used. |
+| `--profile` | | Profile of the credentials file to use (default=`None`). If not provided, the `default` profile is used. |
+| `--from-env` | | Flag to read object store credentials from the environment variables `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_ENDPOINT_URL` instead of a credentials file. |
 | `--append-dim` | `-ad` | Append dimension (default=`time_counter`). |
 | `--variables` | `-v` | Variables to send (default=`None`). Default `None` will send all variables. |
 | `--chunk-strategy` | `-cs` | Chunk strategy as a JSON string (default=`None`). E.g., '{\"time_counter\": 1, \"x\": 100, \"y\": 100}' |

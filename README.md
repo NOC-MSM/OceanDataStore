@@ -76,7 +76,7 @@ For example, a large ocean model simulation can be converted into a cloud-native
 ```bash
 ods send_to_zarr \
     -f /path/to/files*.nc \
-    -c credentials.json \
+    --profile my_profile \
     -b my_bucket \
     -p my_ocean_model \
     -cs '{"x": 2160, "y": 1803}' \
@@ -104,7 +104,7 @@ catalog.search(
 
 # Open a dataset directly as an xarray.Dataset:
 ds = catalog.open_dataset(
-    id="noc-npd-era5/npd-eorca1-era5v1/r1i1c1f1/gn/T1m",
+    id="noc-npd-era5/npd-eorca12-era5v1/r1i1c1f1/T5d",
     variable_names=["tos_con"],
     start_datetime="2004-01",
     end_datetime="2008-12",
@@ -147,3 +147,4 @@ The ongoing development of OceanDataStore is funded by the following projects:
 ## **Contact**
 
 Ollie Tooth (oliver.tooth@noc.ac.uk)
+Adam Blaker (atb299@noc.ac.uk)
