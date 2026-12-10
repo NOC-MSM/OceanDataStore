@@ -9,12 +9,14 @@ __pycache__/
 # STAC files
 *noc-model-stac/
 *noc-stac/
+*ods-stac/
 
 # Dask
 *dask-scratch-space/
 
 # SLURM output files
 slurm-*.out
+*.slurm/
 
 # C extensions
 *.so
