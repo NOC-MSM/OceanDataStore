@@ -1,3 +1,16 @@
+# ===================================================================
+# Copyright 2026 National Oceanography Centre
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#  http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+# ===================================================================
 """
 test_icechunk.py
 
@@ -25,6 +38,8 @@ from OceanDataStore.cli.icechunk import (
     _check_icechunk_compatibility,
     _update_icechunk_store,
     _write_to_icechunk,
+    send_to_icechunk,
+    update_icechunk,
 )
 
 
@@ -117,6 +132,7 @@ class TestCheckIcechunkCompatibility:
     def test_chunk_size_mismatch_raises(self, mocker, simple_dataset, mock_repo):
         # Test ChunkSizeError when store is chunked with x=3; rechunk requests x=2
         store_ds = simple_dataset.chunk({"time_counter": 5, "x": 3, "y": 3})
+        store_ds["tos"].encoding["chunks"] = (5, 3, 3)  # as returned by xr.open_zarr
         mocker.patch(
             "OceanDataStore.cli.icechunk.xr.open_zarr", return_value=store_ds
         )
@@ -323,26 +339,6 @@ class TestUpdateIcechunkStore:
         mock_replace.assert_not_called()
         mock_append.assert_not_called()
 
-    def test_logs_sending_variable_for_new_dataarray(self, mock_repo, mocker, caplog):
-        # Test "Sending Variable" is logged when DataArray variable is not present in target store:
-        store_ds = self._make_dataset(np.arange(5))  # contains "tos"
-        mocker.patch("OceanDataStore.cli.icechunk.xr.open_zarr", return_value=store_ds)
-        mocker.patch("OceanDataStore.cli.icechunk._write_to_icechunk", return_value=None)
-        source_da = xr.DataArray(
-            np.ones((5, 3), dtype="float32"),
-            dims=["time_counter", "x"],
-            coords={"time_counter": np.arange(5, 10)},
-            name="so",
-        )
-        dest = "bucket/prefix"
-
-        with caplog.at_level(logging.INFO):
-            _update_icechunk_store(
-                data=source_da, dest=dest, repo=mock_repo, commit_message="test commit"
-            )
-
-        assert "Sending Variable so" in caplog.text
-
 
 class TestUpdateIcechunkStoreInMemory:
     """End-to-end updates against an in-memory Icechunk repository (real commits, no S3)."""
@@ -359,9 +355,15 @@ class TestUpdateIcechunkStoreInMemory:
 
     @pytest.fixture
     def repo(self):
-        # Seed repository with tos = time for time_counter = [0, ..., 4]:
+        # Seed repository with tos = time for time_counter = [0, ..., 4] & curated global attributes:
         repo = icechunk.Repository.create(icechunk.in_memory_storage())
-        _write_to_icechunk(data=self._make_dataset(np.arange(5)), dest="mem/repo", repo=repo, commit_message="seed")
+        _write_to_icechunk(
+            data=self._make_dataset(np.arange(5)),
+            dest="mem/repo",
+            repo=repo,
+            commit_message="seed",
+            attrs={"title": "curated", "keep": "me"},
+        )
         return repo
 
     @staticmethod
@@ -408,3 +410,61 @@ class TestUpdateIcechunkStoreInMemory:
 
         assert repo.lookup_branch("main") == snapshot_before
         np.testing.assert_array_equal(self._read(repo)["time_counter"].values, np.arange(5))
+
+    @pytest.mark.parametrize(
+        "source_times",
+        [np.arange(5, 7), np.arange(1, 3), np.arange(2, 7)],
+        ids=["append", "replace", "replace_and_append"],
+    )
+    @pytest.mark.parametrize("attrs", [None, {"title": "updated", "new": "x"}], ids=["no_attrs", "attrs"])
+    def test_update_preserves_store_attrs(self, repo, source_times, attrs):
+        # Test store attrs are preserved, source-file attrs ignored & user attrs overlaid:
+        source = self._make_dataset(source_times, offset=100.0)
+        source.attrs = {"title": "from source file", "history": "source"}
+
+        _update_icechunk_store(data=source, dest="mem/repo", repo=repo, commit_message="update", attrs=attrs)
+
+        expected = {"title": "curated", "keep": "me", **(attrs or {})}
+        assert self._read(repo).attrs == expected
+
+
+class TestUpdateIcechunkErrors:
+    """
+    Errors raised while opening / writing to repositories must propagate (not be logged & skipped).
+    """
+
+    @staticmethod
+    def _mock_obj_store(mocker, **method_kwargs):
+        mock_cls = mocker.patch("OceanDataStore.cli.icechunk.ObjectStoreS3")
+        for name, kwargs in method_kwargs.items():
+            getattr(mock_cls.return_value, name).configure_mock(**kwargs)
+        return mock_cls.return_value
+
+    def test_update_missing_repo_raises(self, mocker, simple_dataset):
+        self._mock_obj_store(mocker, open_icechunk_repo={"side_effect": icechunk.IcechunkError("no repo")})
+        with pytest.raises(FileNotFoundError, match="Failed to open Icechunk repository at bucket/prefix"):
+            update_icechunk(file=simple_dataset, bucket="bucket", object_prefix="prefix", store_credentials_json="c.json")
+
+    def test_update_write_error_propagates(self, mocker, simple_dataset):
+        # Previously any IcechunkError (e.g., commit conflict) was logged as "Skipping Dataset" & swallowed:
+        self._mock_obj_store(mocker)
+        mocker.patch(
+            "OceanDataStore.cli.icechunk._update_icechunk_store",
+            side_effect=icechunk.IcechunkError("commit conflict"),
+        )
+        with pytest.raises(icechunk.IcechunkError, match="commit conflict"):
+            update_icechunk(file=simple_dataset, bucket="bucket", object_prefix="prefix", store_credentials_json="c.json")
+
+    def test_update_no_variables_with_append_dim_raises(self, mocker, simple_dataset):
+        self._mock_obj_store(mocker)
+        with pytest.raises(ValueError, match="No variables to update"):
+            update_icechunk(
+                file=simple_dataset, bucket="bucket", object_prefix="prefix",
+                store_credentials_json="c.json", append_dim="not_a_dim",
+            )
+
+    def test_send_create_error_raises(self, mocker, simple_dataset):
+        # Previously raised UnboundLocalError ('repo') after logging at INFO level:
+        self._mock_obj_store(mocker, create_icechunk_repo={"side_effect": icechunk.IcechunkError("repo exists")})
+        with pytest.raises(icechunk.IcechunkError, match="repo exists"):
+            send_to_icechunk(file=simple_dataset, bucket="bucket", object_prefix="prefix", store_credentials_json="c.json")

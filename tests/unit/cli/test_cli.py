@@ -1,3 +1,16 @@
+# ===================================================================
+# Copyright 2026 National Oceanography Centre
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#  http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+# ===================================================================
 """
 test_cli.py
 
@@ -12,7 +25,7 @@ from OceanDataStore.cli.arg_parser import create_parser
 from OceanDataStore.cli.cli import process_action
 from OceanDataStore.cli.object_store import DEFAULT_ICECHUNK_CONFIG
 
-BASE_ARGS = ["-f", "data.nc", "-c", "creds.json", "-b", "bucket", "-p", "prefix"]
+BASE_ARGS = ["-f", "data.nc", "-c", "credentials.json", "-b", "bucket", "-p", "prefix"]
 
 
 def _parse(action, *extra):
@@ -57,7 +70,27 @@ class TestProcessAction:
     def test_list_action_dest(self, mocker):
         mock_list = mocker.patch("OceanDataStore.cli.cli.list_objects")
         process_action(_parse("list"))
-        mock_list.assert_called_once_with(dest="bucket/prefix", store_credentials_json="creds.json")
+        mock_list.assert_called_once_with(dest="bucket/prefix", store_credentials_json="credentials.json")
+
+    def test_list_action_without_filepaths(self, mocker):
+        # Documented usage: `ods list -c credentials.json -b bucket_name`
+        mock_list = mocker.patch("OceanDataStore.cli.cli.list_objects")
+        process_action(create_parser().parse_args(["list", "-c", "credentials.json", "-b", "bucket"]))
+        mock_list.assert_called_once_with(dest="bucket", store_credentials_json="credentials.json")
+
+    @pytest.mark.parametrize("action", ["send_to_zarr", "update_zarr", "send_to_icechunk", "update_icechunk"])
+    def test_send_update_without_filepaths_raises(self, action):
+        args = create_parser().parse_args([action, "-c", "credentials.json", "-b", "bucket", "-p", "prefix"])
+        with pytest.raises(ValueError, match="-f/--filepaths is required"):
+            process_action(args)
+
+    def test_invalid_zarr_version_rejected(self):
+        with pytest.raises(SystemExit):
+            _parse("send_to_zarr", "-zv", "4")
+
+    @pytest.mark.parametrize("flag", ["-cm", "--commit-message", "--commit_message"])
+    def test_commit_message_flags(self, flag):
+        assert _parse("send_to_icechunk", flag, "my message").commit_message == "my message"
 
     def test_dask_config_missing_key_raises(self, tmp_path):
         config_path = tmp_path / "dask_config.json"
