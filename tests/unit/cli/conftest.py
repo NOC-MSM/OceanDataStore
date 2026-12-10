@@ -1,3 +1,16 @@
+# ===================================================================
+# Copyright 2026 National Oceanography Centre
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#  http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+# ===================================================================
 """
 conftest.py
 
@@ -30,8 +43,8 @@ def credentials_dict():
     Fixture providing a dictionary of dummy S3 credentials for testing.
     """
     return {
-        "token": "dummy_token",
-        "secret": "dummy_secret",
+        "access_key_id": "dummy_access_key_id",
+        "secret_access_key": "dummy_secret",
         "endpoint_url": "https://example.com",
     }
 
@@ -43,8 +56,8 @@ def store_with_args(credentials_dict, mocker, monkeypatch):
     from environment variables (from_env=True).
     Mocks s3fs.S3FileSystem.__init__ to prevent real connection attempts.
     """
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", credentials_dict["token"])
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", credentials_dict["secret"])
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", credentials_dict["access_key_id"])
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", credentials_dict["secret_access_key"])
     monkeypatch.setenv("AWS_ENDPOINT_URL", credentials_dict["endpoint_url"])
     mocker.patch("OceanDataStore.cli.object_store.s3fs.S3FileSystem.__init__", return_value=None)
     return ObjectStoreS3(anon=True, asynchronous=False, from_env=True)
@@ -57,15 +70,15 @@ def mock_obj_store():
     """
     store = MagicMock(spec=ObjectStoreS3)
     store._store_credentials = {
-        "token": "dummy_token",
-        "secret": "dummy_secret",
+        "access_key_id": "dummy_access_key_id",
+        "secret_access_key": "dummy_secret",
         "endpoint_url": "https://example.com",
     }
     store._storage_options = {
         "anon": False,
         "asynchronous": True,
         "secret": "dummy_secret",
-        "key": "dummy_token",
+        "key": "dummy_access_key_id",
         "client_kwargs": {"endpoint_url": "https://example.com"},
         "config_kwargs": {
             "request_checksum_calculation": "when_required",

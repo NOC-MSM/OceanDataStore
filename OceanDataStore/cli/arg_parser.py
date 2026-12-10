@@ -62,15 +62,32 @@ def create_parser() -> argparse.ArgumentParser:
         default=None,
     )
 
-    # Always required arguments:
+    # Object store credentials (default: 'default' profile of ~/.aws/credentials):
     parser.add_argument(
         "-c",
-        "--credentials",
-        dest="store_credentials_json",
-        help="Path to the JSON file containing the credentials for the object store.",
-        required=True,
+        "--credentials-file",
+        dest="credentials_file",
+        help="Path to the AWS-style credentials file for the object store. If not provided, "
+        "$AWS_SHARED_CREDENTIALS_FILE or ~/.aws/credentials is used.",
+        default=None,
     )
 
+    parser.add_argument(
+        "--profile",
+        dest="profile",
+        help="Profile of the credentials file to use. If not provided, the 'default' profile is used.",
+        default=None,
+    )
+
+    parser.add_argument(
+        "--from-env",
+        dest="from_env",
+        action="store_true",
+        help="Read object store credentials from the environment variables AWS_ACCESS_KEY_ID, "
+        "AWS_SECRET_ACCESS_KEY and AWS_ENDPOINT_URL instead of a credentials file.",
+    )
+
+    # Always required arguments:
     parser.add_argument(
         "-b",
         "--bucket",
