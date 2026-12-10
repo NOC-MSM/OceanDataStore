@@ -38,6 +38,8 @@ from OceanDataStore.cli.zarr import (
     _check_zarr_compatibility,
     _update_zarr_store,
     _write_to_zarr,
+    send_to_zarr,
+    update_zarr,
 )
 
 
@@ -367,3 +369,36 @@ class TestUpdateZarrStoreLocal:
         np.testing.assert_array_equal(
             ds["tos"].values, np.repeat(np.asarray(expected_tos, dtype="float32")[:, None], 3, axis=1)
         )
+
+
+class TestZarrCredentials:
+    @pytest.mark.parametrize("func", [send_to_zarr, update_zarr])
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"credentials_file": 1}, "credentials_file must be a string"),
+            ({"profile": 1}, "profile must be a string"),
+            ({"from_env": "yes"}, "from_env must be a boolean"),
+        ],
+        ids=["credentials_file", "profile", "from_env"],
+    )
+    def test_invalid_credentials_type_raises(self, mocker, simple_dataset, func, kwargs, match):
+        mock_cls = mocker.patch("OceanDataStore.cli.zarr.ObjectStoreS3")
+        with pytest.raises(TypeError, match=match):
+            func(file=simple_dataset, bucket="bucket", object_prefix="prefix", **kwargs)
+        mock_cls.assert_not_called()
+
+    def test_credentials_passed_to_object_store(self, mocker, simple_dataset):
+        mock_cls = mocker.patch("OceanDataStore.cli.zarr.ObjectStoreS3")
+        mocker.patch("OceanDataStore.cli.zarr._write_to_zarr")
+        send_to_zarr(
+            file=simple_dataset,
+            bucket="bucket",
+            object_prefix="prefix",
+            credentials_file="credentials",
+            profile="jasmin",
+        )
+        kwargs = mock_cls.call_args.kwargs
+        assert kwargs["credentials_file"] == "credentials"
+        assert kwargs["profile"] == "jasmin"
+        assert kwargs["from_env"] is False

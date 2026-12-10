@@ -25,7 +25,7 @@ from OceanDataStore.cli.arg_parser import create_parser
 from OceanDataStore.cli.cli import process_action
 from OceanDataStore.cli.object_store import DEFAULT_ICECHUNK_CONFIG
 
-BASE_ARGS = ["-f", "data.nc", "-c", "credentials.json", "-b", "bucket", "-p", "prefix"]
+BASE_ARGS = ["-f", "data.nc", "-c", "credentials", "-b", "bucket", "-p", "prefix"]
 
 
 def _parse(action, *extra):
@@ -70,17 +70,19 @@ class TestProcessAction:
     def test_list_action_dest(self, mocker):
         mock_list = mocker.patch("OceanDataStore.cli.cli.list_objects")
         process_action(_parse("list"))
-        mock_list.assert_called_once_with(dest="bucket/prefix", store_credentials_json="credentials.json")
+        mock_list.assert_called_once_with(
+            dest="bucket/prefix", credentials_file="credentials", profile=None, from_env=False
+        )
 
     def test_list_action_without_filepaths(self, mocker):
-        # Documented usage: `ods list -c credentials.json -b bucket_name`
+        # Documented usage: `ods list --profile jasmin -b bucket_name`
         mock_list = mocker.patch("OceanDataStore.cli.cli.list_objects")
-        process_action(create_parser().parse_args(["list", "-c", "credentials.json", "-b", "bucket"]))
-        mock_list.assert_called_once_with(dest="bucket", store_credentials_json="credentials.json")
+        process_action(create_parser().parse_args(["list", "--profile", "jasmin", "-b", "bucket"]))
+        mock_list.assert_called_once_with(dest="bucket", credentials_file=None, profile="jasmin", from_env=False)
 
     @pytest.mark.parametrize("action", ["send_to_zarr", "update_zarr", "send_to_icechunk", "update_icechunk"])
     def test_send_update_without_filepaths_raises(self, action):
-        args = create_parser().parse_args([action, "-c", "credentials.json", "-b", "bucket", "-p", "prefix"])
+        args = create_parser().parse_args([action, "-c", "credentials", "-b", "bucket", "-p", "prefix"])
         with pytest.raises(ValueError, match="-f/--filepaths is required"):
             process_action(args)
 
@@ -97,3 +99,29 @@ class TestProcessAction:
         config_path.write_text(json.dumps({"config_kwargs": {}}))
         with pytest.raises(ValueError, match="cluster_kwargs not found in Dask configuration"):
             process_action(_parse("send_to_zarr", "-dc", str(config_path)))
+
+    def test_credentials_default_to_none(self):
+        # No credential flags -> ObjectStoreS3 reads the 'default' profile of ~/.aws/credentials:
+        args = create_parser().parse_args(["list", "-b", "bucket"])
+        assert args.credentials_file is None
+        assert args.profile is None
+        assert args.from_env is False
+
+    @pytest.mark.parametrize("action", ["send_to_zarr", "update_zarr", "send_to_icechunk", "update_icechunk"])
+    def test_credential_flags_passed_to_action(self, mocker, action):
+        mock_fn = mocker.patch(f"OceanDataStore.cli.cli.{action}")
+        process_action(_parse(action, "--profile", "jasmin"))
+
+        kwargs = mock_fn.call_args.kwargs
+        assert kwargs["credentials_file"] == "credentials"
+        assert kwargs["profile"] == "jasmin"
+        assert kwargs["from_env"] is False
+
+    def test_from_env_flag(self, mocker):
+        mock_fn = mocker.patch("OceanDataStore.cli.cli.send_to_icechunk")
+        process_action(create_parser().parse_args(["send_to_icechunk", "-f", "data.nc", "--from-env", "-b", "bucket"]))
+
+        kwargs = mock_fn.call_args.kwargs
+        assert kwargs["from_env"] is True
+        assert kwargs["credentials_file"] is None
+        assert kwargs["profile"] is None

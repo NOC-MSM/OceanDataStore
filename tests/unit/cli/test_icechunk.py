@@ -443,7 +443,9 @@ class TestUpdateIcechunkErrors:
     def test_update_missing_repo_raises(self, mocker, simple_dataset):
         self._mock_obj_store(mocker, open_icechunk_repo={"side_effect": icechunk.IcechunkError("no repo")})
         with pytest.raises(FileNotFoundError, match="Failed to open Icechunk repository at bucket/prefix"):
-            update_icechunk(file=simple_dataset, bucket="bucket", object_prefix="prefix", store_credentials_json="c.json")
+            update_icechunk(
+                file=simple_dataset, bucket="bucket", object_prefix="prefix", credentials_file="credentials"
+            )
 
     def test_update_write_error_propagates(self, mocker, simple_dataset):
         # Previously any IcechunkError (e.g., commit conflict) was logged as "Skipping Dataset" & swallowed:
@@ -453,18 +455,22 @@ class TestUpdateIcechunkErrors:
             side_effect=icechunk.IcechunkError("commit conflict"),
         )
         with pytest.raises(icechunk.IcechunkError, match="commit conflict"):
-            update_icechunk(file=simple_dataset, bucket="bucket", object_prefix="prefix", store_credentials_json="c.json")
+            update_icechunk(
+                file=simple_dataset, bucket="bucket", object_prefix="prefix", credentials_file="credentials"
+            )
 
     def test_update_no_variables_with_append_dim_raises(self, mocker, simple_dataset):
         self._mock_obj_store(mocker)
         with pytest.raises(ValueError, match="No variables to update"):
             update_icechunk(
                 file=simple_dataset, bucket="bucket", object_prefix="prefix",
-                store_credentials_json="c.json", append_dim="not_a_dim",
+                credentials_file="credentials", append_dim="not_a_dim",
             )
 
     def test_send_create_error_raises(self, mocker, simple_dataset):
         # Previously raised UnboundLocalError ('repo') after logging at INFO level:
         self._mock_obj_store(mocker, create_icechunk_repo={"side_effect": icechunk.IcechunkError("repo exists")})
         with pytest.raises(icechunk.IcechunkError, match="repo exists"):
-            send_to_icechunk(file=simple_dataset, bucket="bucket", object_prefix="prefix", store_credentials_json="c.json")
+            send_to_icechunk(
+                file=simple_dataset, bucket="bucket", object_prefix="prefix", credentials_file="credentials"
+            )
