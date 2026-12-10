@@ -9,6 +9,7 @@ Authors:
 import logging
 from unittest.mock import MagicMock
 
+import icechunk
 import numpy as np
 import pytest
 import xarray as xr
@@ -168,7 +169,7 @@ class TestWriteToIcechunk:
         )
 
         with caplog.at_level(logging.INFO):
-            _write_to_icechunk(data=da, attrs=None, dest=dest, repo=mock_repo, commit_message="test commit")
+            _write_to_icechunk(data=da, dest=dest, repo=mock_repo, commit_message="test commit")
 
         mock_to_icechunk.assert_called_once()
         assert "Completed: Sent tos to store s3://bucket/prefix in" in caplog.text
@@ -186,7 +187,7 @@ class TestWriteToIcechunk:
         )
 
         with caplog.at_level(logging.INFO):
-            _write_to_icechunk(data=ds, attrs=None, dest=dest, repo=mock_repo, commit_message="test commit")
+            _write_to_icechunk(data=ds, dest=dest, repo=mock_repo, commit_message="test commit")
 
         mock_to_icechunk.assert_called_once()
         assert "Completed: Sent dataset to store s3://bucket/prefix in" in caplog.text
@@ -279,6 +280,49 @@ class TestUpdateIcechunkStore:
                 data=source_ds, dest=dest, repo=mock_repo, commit_message="test commit"
             )
 
+    @pytest.mark.parametrize(
+        ("target", "source", "region", "n_append"),
+        [
+            (np.arange(5), np.arange(2, 7), slice(2, 5), 2),  # replace & append
+            (np.arange(10), np.arange(2, 5), slice(2, 5), 0),  # interior window
+        ],
+    )
+    def test_replace_region_and_append_slice(self, mock_repo, mocker, target, source, region, n_append):
+        # Test exact region & source slices passed to replace and append writers:
+        mocker.patch("OceanDataStore.cli.icechunk._check_icechunk_compatibility", return_value=None)
+        mocker.patch("OceanDataStore.cli.icechunk.xr.open_zarr", return_value=self._make_dataset(target))
+        mock_replace = mocker.patch("OceanDataStore.cli.icechunk._replace_in_icechunk", return_value=None)
+        mock_append = mocker.patch("OceanDataStore.cli.icechunk._append_to_icechunk", return_value=None)
+
+        _update_icechunk_store(
+            data=self._make_dataset(source), dest="bucket/prefix", repo=mock_repo, commit_message="test commit"
+        )
+
+        replace_kwargs = mock_replace.call_args.kwargs
+        assert replace_kwargs["region"] == {"time_counter": region}
+        np.testing.assert_array_equal(replace_kwargs["data"]["time_counter"].values, target[region])
+        if n_append > 0:
+            np.testing.assert_array_equal(
+                mock_append.call_args.kwargs["data"]["time_counter"].values, source[-n_append:]
+            )
+        else:
+            mock_append.assert_not_called()
+
+    def test_misaligned_overlap_raises_without_writing(self, mock_repo, mocker):
+        # Test gap in source overlap (target [0,1,2,3], source [1,3,4]) raises & no writer is called:
+        mocker.patch("OceanDataStore.cli.icechunk._check_icechunk_compatibility", return_value=None)
+        mocker.patch("OceanDataStore.cli.icechunk.xr.open_zarr", return_value=self._make_dataset(np.arange(4)))
+        mock_replace = mocker.patch("OceanDataStore.cli.icechunk._replace_in_icechunk", return_value=None)
+        mock_append = mocker.patch("OceanDataStore.cli.icechunk._append_to_icechunk", return_value=None)
+
+        with pytest.raises(AppendDimensionSizeError):
+            _update_icechunk_store(
+                data=self._make_dataset([1, 3, 4]), dest="bucket/prefix", repo=mock_repo, commit_message="test"
+            )
+
+        mock_replace.assert_not_called()
+        mock_append.assert_not_called()
+
     def test_logs_sending_variable_for_new_dataarray(self, mock_repo, mocker, caplog):
         # Test "Sending Variable" is logged when DataArray variable is not present in target store:
         store_ds = self._make_dataset(np.arange(5))  # contains "tos"
@@ -298,3 +342,69 @@ class TestUpdateIcechunkStore:
             )
 
         assert "Sending Variable so" in caplog.text
+
+
+class TestUpdateIcechunkStoreInMemory:
+    """End-to-end updates against an in-memory Icechunk repository (real commits, no S3)."""
+
+    @staticmethod
+    def _make_dataset(time_vals, offset=0.0):
+        # tos values encode time + offset, so misaligned writes are detectable:
+        time_vals = np.asarray(time_vals)
+        tos = np.repeat((time_vals + offset).astype("float32")[:, None], 3, axis=1)
+        return xr.Dataset(
+            {"tos": (["time_counter", "x"], tos)},
+            coords={"time_counter": time_vals},
+        )
+
+    @pytest.fixture
+    def repo(self):
+        # Seed repository with tos = time for time_counter = [0, ..., 4]:
+        repo = icechunk.Repository.create(icechunk.in_memory_storage())
+        _write_to_icechunk(data=self._make_dataset(np.arange(5)), dest="mem/repo", repo=repo, commit_message="seed")
+        return repo
+
+    @staticmethod
+    def _read(repo):
+        return xr.open_zarr(repo.readonly_session(branch="main").store, consolidated=False).load()
+
+    @pytest.mark.parametrize(
+        ("source_times", "expected_times", "expected_tos"),
+        [
+            # Replace [2, 3, 4] & append [5, 6]:
+            (np.arange(2, 7), np.arange(7), [0, 1, 102, 103, 104, 105, 106]),
+            # Interior window: replace [1, 2] only:
+            (np.arange(1, 3), np.arange(5), [0, 101, 102, 3, 4]),
+            # Pure append [5, 6]:
+            (np.arange(5, 7), np.arange(7), [0, 1, 2, 3, 4, 105, 106]),
+        ],
+    )
+    def test_update_writes_aligned_values(self, repo, source_times, expected_times, expected_tos):
+        # Values are float32 integers copied without arithmetic, so exact equality is justified:
+        _update_icechunk_store(
+            data=self._make_dataset(source_times, offset=100.0),
+            dest="mem/repo",
+            repo=repo,
+            commit_message="update",
+        )
+
+        ds = self._read(repo)
+        np.testing.assert_array_equal(ds["time_counter"].values, expected_times)
+        np.testing.assert_array_equal(
+            ds["tos"].values, np.repeat(np.asarray(expected_tos, dtype="float32")[:, None], 3, axis=1)
+        )
+
+    def test_misaligned_overlap_raises_without_commit(self, repo):
+        # Test gap in source overlap ([1, 3, 5] vs [0, ..., 4]) raises & leaves main unchanged:
+        snapshot_before = repo.lookup_branch("main")
+
+        with pytest.raises(AppendDimensionSizeError):
+            _update_icechunk_store(
+                data=self._make_dataset([1, 3, 5], offset=100.0),
+                dest="mem/repo",
+                repo=repo,
+                commit_message="update",
+            )
+
+        assert repo.lookup_branch("main") == snapshot_before
+        np.testing.assert_array_equal(self._read(repo)["time_counter"].values, np.arange(5))

@@ -234,12 +234,13 @@ class TestUpdateZarrStore:
         assert f"Updating {url} along time_counter from 2 to 4." in caplog.text
         assert f"Appending to {url} along time_counter from 5 to 6." in caplog.text
 
-    def test_no_update_log_when_append_only(self, mock_obj_store, mocker, caplog):
-        # Test no "Updating" is logged when source has no intersection with target (append only):
+    def test_logs_appending_when_append_only(self, mock_obj_store, mocker, caplog):
+        # Test only "Appending to" is logged when source has no intersection with target (append only):
         mocker.patch("OceanDataStore.cli.zarr._check_zarr_compatibility", return_value=None)
         store_ds = self._make_dataset(np.arange(5))
         mocker.patch("OceanDataStore.cli.zarr.xr.open_zarr", return_value=store_ds)
-        mocker.patch("OceanDataStore.cli.zarr._append_to_zarr", return_value=None)
+        mock_replace = mocker.patch("OceanDataStore.cli.zarr._replace_in_zarr", return_value=None)
+        mock_append = mocker.patch("OceanDataStore.cli.zarr._append_to_zarr", return_value=None)
         source_ds = self._make_dataset(np.arange(5, 10))
         url = "s3://bucket/prefix"
 
@@ -247,7 +248,52 @@ class TestUpdateZarrStore:
             _update_zarr_store(data=source_ds, obj_store=mock_obj_store, url=url)
 
         assert f"Updating {url}" not in caplog.text
-        assert f"Appending to {url}" not in caplog.text
+        assert f"Appending to {url} along time_counter from 5 to 9." in caplog.text
+        mock_replace.assert_not_called()
+        np.testing.assert_array_equal(
+            mock_append.call_args.kwargs["data"]["time_counter"].values, np.arange(5, 10)
+        )
+
+    @pytest.mark.parametrize(
+        ("target", "source", "region", "n_append"),
+        [
+            (np.arange(5), np.arange(2, 7), slice(2, 5), 2),  # replace & append
+            (np.arange(10), np.arange(2, 5), slice(2, 5), 0),  # interior window
+        ],
+    )
+    def test_replace_region_and_append_slice(self, mock_obj_store, mocker, target, source, region, n_append):
+        # Test exact region & source slices passed to replace and append writers:
+        mocker.patch("OceanDataStore.cli.zarr._check_zarr_compatibility", return_value=None)
+        mocker.patch("OceanDataStore.cli.zarr.xr.open_zarr", return_value=self._make_dataset(target))
+        mock_replace = mocker.patch("OceanDataStore.cli.zarr._replace_in_zarr", return_value=None)
+        mock_append = mocker.patch("OceanDataStore.cli.zarr._append_to_zarr", return_value=None)
+
+        _update_zarr_store(data=self._make_dataset(source), obj_store=mock_obj_store, url="s3://bucket/prefix")
+
+        replace_kwargs = mock_replace.call_args.kwargs
+        assert replace_kwargs["region"] == {"time_counter": region}
+        np.testing.assert_array_equal(replace_kwargs["data"]["time_counter"].values, target[region])
+        if n_append > 0:
+            np.testing.assert_array_equal(
+                mock_append.call_args.kwargs["data"]["time_counter"].values, source[-n_append:]
+            )
+        else:
+            mock_append.assert_not_called()
+
+    def test_misaligned_overlap_raises_without_writing(self, mock_obj_store, mocker):
+        # Test gap in source overlap (target [0,1,2,3], source [1,3,4]) raises & no writer is called:
+        mocker.patch("OceanDataStore.cli.zarr._check_zarr_compatibility", return_value=None)
+        mocker.patch("OceanDataStore.cli.zarr.xr.open_zarr", return_value=self._make_dataset(np.arange(4)))
+        mock_replace = mocker.patch("OceanDataStore.cli.zarr._replace_in_zarr", return_value=None)
+        mock_append = mocker.patch("OceanDataStore.cli.zarr._append_to_zarr", return_value=None)
+
+        with pytest.raises(AppendDimensionSizeError):
+            _update_zarr_store(
+                data=self._make_dataset([1, 3, 4]), obj_store=mock_obj_store, url="s3://bucket/prefix"
+            )
+
+        mock_replace.assert_not_called()
+        mock_append.assert_not_called()
 
     def test_raises_append_dimension_size_error(self, mock_obj_store, mocker):
         # Test AppendDimensionSizeError when source has non-contiguous overlap with target:
