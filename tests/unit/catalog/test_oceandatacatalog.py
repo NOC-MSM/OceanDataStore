@@ -1,3 +1,16 @@
+# ===================================================================
+# Copyright 2026 National Oceanography Centre
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#  http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+# ===================================================================
 """
 test_catalog.py
 
@@ -12,9 +25,35 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from OceanDataStore.catalog.oceandatacatalog import CatalogSummary
+from OceanDataStore.catalog.oceandatacatalog import (
+    CatalogSummary,
+    apply_bbox,
+    apply_time_bounds,
+)
 
 
+# -- Utility Functions -- #
+def _nemo_dataset() -> xr.Dataset:
+    """
+    Create example NEMO-like T-grid with 2-D glamt/gphit = index values (deg)
+    & tmaskutil land at (0, 0).
+    """
+    jj, ii = np.meshgrid(np.arange(3.0), np.arange(3.0), indexing="ij")
+    mask = np.ones((3, 3), dtype=bool)
+    mask[0, 0] = False
+    return xr.Dataset(
+        {
+            "tos": (["j", "i"], np.arange(9.0).reshape(3, 3)),
+            "tmaskutil": (["j", "i"], mask),
+        },
+        coords={
+            "glamt": (["j", "i"], ii, {"standard_name": "longitude"}),
+            "gphit": (["j", "i"], jj, {"standard_name": "latitude"}),
+        },
+    )
+
+
+# -- Test Classes -- #
 class TestCatalogSummaryRepr:
     def test_repr_returns_display_text(self):
         cs = CatalogSummary(display_text="text output", display_html="<html>")
@@ -274,5 +313,112 @@ class TestOceanDataCatalogOpenDataset:
         ds = xr.Dataset({"tos": (["time"], np.arange(5, dtype="float32"))})
         mocker.patch.object(catalog_instance, "_open_icechunk_store", return_value=ds)
 
-        with pytest.raises(KeyError, match="One or more variables not found in dataset"):
+        with pytest.raises(KeyError, match="not found in dataset"):
             catalog_instance.open_dataset(id="test-id", variable_names=["invalid_variable"])
+
+    def test_open_dataset_zarr_forwards_consolidated_and_group(self, catalog_instance, mocker):
+        # Test 'consolidated' is forwarded & Zarr assets default to the asset metadata 'group':
+        mock_asset = MagicMock()
+        mock_asset.extra_fields = {
+            "bucket": "my-bucket",
+            "prefix": "my-prefix",
+            "endpoint_url": "https://example.com",
+            "zarr_format": 3,
+            "group": "my-group",
+        }
+        mock_asset.to_dict.return_value = {"type": "application/vnd.zarr"}
+        mock_item = MagicMock()
+        mock_item.assets = {"zarr": mock_asset}
+        mocker.patch.object(catalog_instance, "_open_item", return_value=mock_item)
+        mock_open_zarr = mocker.patch(
+            "OceanDataStore.catalog.oceandatacatalog.xr.open_zarr", return_value=xr.Dataset()
+        )
+
+        catalog_instance.open_dataset(id="test-id", consolidated=False)
+
+        kwargs = mock_open_zarr.call_args.kwargs
+        assert kwargs["consolidated"] is False
+        assert kwargs["group"] == "my-group"
+
+    def test_open_dataset_variable_selection_after_bbox(self, catalog_instance, mocker):
+        # Test NEMO bbox masking works when the land-sea mask is not among selected variables:
+        mock_asset = MagicMock()
+        mock_asset.extra_fields = {
+            "bucket": "b", "prefix": "p", "group": None, "anonymous": True, "endpoint_url": "https://example.com",
+        }
+        mock_asset.to_dict.return_value = {"type": "application/vnd.zarr+icechunk"}
+        mock_item = MagicMock()
+        mock_item.assets = {"icechunk": mock_asset}
+        mocker.patch.object(catalog_instance, "_open_item", return_value=mock_item)
+        mocker.patch.object(catalog_instance, "_open_icechunk_store", return_value=_nemo_dataset())
+
+        ds = catalog_instance.open_dataset(id="test-id", variable_names=["tos"], bbox=(0.5, 1.5, 0.5, 1.5))
+
+        assert list(ds.data_vars) == ["tos"]
+        assert ds.sizes == {"j": 1, "i": 1}
+
+
+class TestOceanDataCatalogSearchNested:
+    def test_search_nested_collection(self, catalog_instance, mock_catalog):
+        # Nested Collections are listed by get_all_collections() but not returned by get_child():
+        nested = MagicMock()
+        nested.id = "npd-eorca1-era5v1"
+        nested.get_items.return_value = []
+        mock_catalog.get_all_collections.return_value = [*mock_catalog.get_all_collections.return_value, nested]
+
+        with pytest.raises(ValueError, match="No Items returned"):
+            catalog_instance.search(collection="npd-eorca1-era5v1")
+        assert catalog_instance.Collection is nested
+
+    def test_search_invalid_names_does_not_change_collection(self, catalog_instance):
+        with pytest.raises(ValueError, match="Only one of"):
+            catalog_instance.search(collection="noc-npd-era5", variable_name="tos", standard_name="sst")
+        assert catalog_instance.Collection is None
+
+
+class TestApplyBbox:
+    @staticmethod
+    def _regular(lat):
+        return xr.Dataset(
+            {"tos": (["latitude", "longitude"], np.zeros((len(lat), 4)))},
+            coords={"latitude": lat, "longitude": [0.0, 90.0, 180.0, 270.0]},
+        )
+
+    @pytest.mark.parametrize(
+        "lat", [[-60.0, -30.0, 0.0, 30.0, 60.0], [60.0, 30.0, 0.0, -30.0, -60.0]], ids=["ascending", "descending"]
+    )
+    def test_1d_latitude_order(self, lat):
+        # Bbox (-40, 40) lat contains exactly [-30, 0, 30] for both orderings (e.g., ERA5 is 90 -> -90):
+        ds = apply_bbox(self._regular(lat), bbox=(0.0, 180.0, -40.0, 40.0))
+        np.testing.assert_array_equal(np.sort(ds["latitude"].values), [-30.0, 0.0, 30.0])
+        np.testing.assert_array_equal(ds["longitude"].values, [0.0, 90.0, 180.0])
+
+    def test_2d_nemo_does_not_mutate_input(self):
+        ds_in = _nemo_dataset()
+        ds = apply_bbox(ds_in, bbox=(0.0, 1.0, 0.0, 1.0))
+        # Land point (0, 0) is masked in the subset but not in the input Dataset:
+        assert ds.sizes == {"j": 2, "i": 2}
+        assert np.isnan(ds["glamt"].values[0, 0])
+        assert not np.isnan(ds_in["glamt"].values).any()
+
+
+class TestApplyTimeBounds:
+    def test_datetime64_subset(self):
+        ds = xr.Dataset({"a": ("time", np.arange(4.0))}, coords={"time": np.arange("2000-01-01", "2000-01-05", dtype="datetime64[D]").astype("datetime64[ns]")})
+        out = apply_time_bounds(ds, start_datetime="2000-01-02T00:00:00", end_datetime="2000-01-03T00:00:00")
+        assert out.sizes["time"] == 2
+
+    def test_cftime_noleap_subset(self):
+        times = xr.date_range("2000-02-27", periods=4, freq="D", calendar="noleap", use_cftime=True)
+        ds = xr.Dataset({"a": ("time_counter", np.arange(4.0))}, coords={"time_counter": times})
+        # No-leap year: 2000-02-28 is followed by 2000-03-01:
+        out = apply_time_bounds(ds, start_datetime="2000-02-28T00:00:00", end_datetime="2000-03-01T00:00:00")
+        assert out.sizes["time_counter"] == 2
+
+    def test_no_time_dimension_raises(self):
+        with pytest.raises(ValueError, match="No time dimension found"):
+            apply_time_bounds(xr.Dataset({"a": ("x", np.arange(3.0))}), start_datetime="2000-01-01")
+
+    def test_non_string_raises_type_error(self):
+        with pytest.raises(TypeError):
+            apply_time_bounds(xr.Dataset(), start_datetime=2000)
