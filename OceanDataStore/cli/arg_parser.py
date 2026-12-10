@@ -52,16 +52,17 @@ def create_parser() -> argparse.ArgumentParser:
         "'update_zarr' or 'update_icechunk' to update an existing object, or 'list' to list the files in a bucket.",
     )
 
-    # Always required
+    # Required arguments for send / update actions (validated in process_action):
     parser.add_argument(
         "-f",
         "--filepaths",
         dest="filepaths",
-        help="Paths to the files to send.",
+        help="Paths to the files to send. Required for all actions except 'list'.",
         nargs="+",
-        required=True,
+        default=None,
     )
 
+    # Always required arguments:
     parser.add_argument(
         "-c",
         "--credentials",
@@ -155,6 +156,8 @@ def create_parser() -> argparse.ArgumentParser:
         "--zarr-version",
         dest="zarr_version",
         help="Zarr version used to create the zarr store. Options are 2 (v2) or 3 (v3).",
+        type=int,
+        choices=[2, 3],
         default=3,
     )
 
@@ -168,7 +171,8 @@ def create_parser() -> argparse.ArgumentParser:
 
     parser.add_argument(
         "-cm",
-        "--commit_message",
+        "--commit-message",
+        "--commit_message",  # Retained for backwards compatibility.
         dest="commit_message",
         help="Commit message to be recorded when committing changes to Icechunk repository.",
         default="Add new data to my Icechunk repository",
