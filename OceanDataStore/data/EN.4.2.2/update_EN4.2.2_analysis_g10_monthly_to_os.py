@@ -31,7 +31,7 @@ def main():
 
     # ========== Initialise OceanDataStore Catalog ========== #
     # Open OSTIA Dataset from Icechunk repository in OceanDataStore:
-    catalog = OceanDataCatalog(catalog_name="noc-stac")
+    catalog = OceanDataCatalog()
     ds_ods = catalog.open_dataset(id="en4.2.2/en4.2.2_analysis_g10_monthly")
 
     latest_datetime = ds_ods["time"][-1].values
@@ -42,7 +42,7 @@ def main():
     filepath = "/dssgfs01/scratch/otooth/npd_data/observations/EN.4.2.2/EN.4.2.2.f.analysis.g10.202*.nc"
     ds = xr.open_mfdataset(filepath, combine="by_coords", data_vars="all", engine="netcdf4")
 
-    # Select data from the latest datetime in the Icechunk repository:
+    # Select only data from the latest datetime in the Icechunk repository:
     ds = ds.sel(time=slice(latest_datetime + np.timedelta64(1, "D"), None))
 
     # Standardise coordinate dimension names:
@@ -138,12 +138,12 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "en4.2.2"
     prefix = "en4.2.2_analysis_g10_monthly"
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     commit_message = f"Added EN.4.2.2.analysis.g10 monthly ({ds['time'].dt.strftime('%Y-%m-%d').values[0]} to {ds['time'].dt.strftime('%Y-%m-%d').values[-1]})."
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 20,
@@ -163,7 +163,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         append_dim='time',
         branch=branch,
         commit_message=commit_message,
