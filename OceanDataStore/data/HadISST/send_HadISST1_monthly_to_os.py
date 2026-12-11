@@ -7,6 +7,7 @@
 # Created By: Ollie Tooth (oliver.tooth@noc.ac.uk)
 # =========================================================
 import logging
+import os
 
 import numpy as np
 import xarray as xr
@@ -29,7 +30,7 @@ def main():
 
     # ========== Prepare Data ========== #
     # Open HadISST1 monthly dataset:
-    filedir = "/dssgfs01/scratch/otooth/npd_data/observations/HadISST"
+    filedir = "/dssgfs01/scratch/otooth/npd_data/observations/HadISST/latest"
     ds = xr.open_dataset(f"{filedir}/HadISST_sst.nc", engine="netcdf4")
     ds_si = xr.open_dataset(f"{filedir}/HadISST_ice.nc", engine="netcdf4")
 
@@ -93,13 +94,13 @@ def main():
     bucket = "hadisst"
     prefix = "hadisst_v1.1_monthly"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
-    commit_message = "Added HadISST1 sea surface temperature and sea ice concentration monthly (1870-01-2026-04)."
+    commit_message = "Added HadISST1 sea surface temperature and sea ice concentration monthly."
     variable_commits = True
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/HadISST/",
-            "local_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/HadISST/"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 15,
@@ -111,7 +112,7 @@ def main():
     ds = ds.chunk({'time': 30, 'latitude': 180, 'longitude': 360})
 
     # Update variable encodings:
-    blosccodec = zarr.codecs.BloscCodec(cname="zstd", clevel=3, shuffle=zarr.codecs.BloscShuffle.shuffle)
+    blosccodec = zarr.codecs.BloscCodec(cname="zstd", clevel=3, shuffle="shuffle")
     for var in list(ds.data_vars) + list(ds.coords):
         ds[var].encoding['compressors'] = [blosccodec]
 
@@ -119,7 +120,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='time',
         branch=branch,
