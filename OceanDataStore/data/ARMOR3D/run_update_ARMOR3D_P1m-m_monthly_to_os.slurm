@@ -20,8 +20,8 @@
 set -euo pipefail
 
 # -- Python Environment -- #
-# Activate miniconda environment:
-source .../miniforge3/bin/activate
+# Activate miniforge environment:
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
 # -- Update ARMOR3D P1m-m monthly in JASMIN OS -- #

@@ -88,12 +88,12 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "armor3d"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 25,
@@ -134,7 +134,7 @@ def main():
         file=ds.sel(time=slice("1993-01-01", "1999-12-31")),
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='time',
         branch=branch,

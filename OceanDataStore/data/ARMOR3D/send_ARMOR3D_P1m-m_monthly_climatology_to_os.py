@@ -7,6 +7,7 @@
 # Created By: Ollie Tooth (oliver.tooth@noc.ac.uk)
 # =========================================================
 import logging
+import os
 
 import xarray as xr
 import zarr
@@ -35,12 +36,12 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "armor3d"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":".../OceanDataStore/OceanDataStore/data/ARMOR3D/",
-            "local_directory":".../OceanDataStore/OceanDataStore/data/ARMOR3D/"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 30,
@@ -85,7 +86,7 @@ def main():
             file=ds.drop_vars("time"),
             bucket=bucket,
             object_prefix=prefix,
-            store_credentials_json=store_credentials_json,
+            profile="noc_msm",
             exists=exists,
             append_dim='month',
             branch=branch,
