@@ -18,18 +18,17 @@
 #
 # ===================================================================
 # -- Python Environment -- #
-# Activate miniconda environment:
-source /dssgfs01/working/otooth/miniforge3/bin/activate
+# Activate miniforge environment:
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
-# -- Send eORCA1 monthly-mean outputs to JASMIN OS -- #
-echo "In Progress: Sending eORCA1 ERA5v1 monthly-mean outputs to Icechunk..."
+# -- Send eORCA1 + MEDUSA monthly-mean outputs to JASMIN OS -- #
+echo "In Progress: Sending eORCA1 + MEDUSA ERA5v1 monthly-mean outputs to Icechunk..."
 
 python3 send_npd_eorca1_era5v1_medusa_1m.py \
-    --credentials /dssgfs01/working/otooth/AtlantiS/credentials/jasmin_os_credentials.json \
     --datestr 20 \
     --frequency 1m \
     --group_list gridT gridU gridV gridW \
     --mode update \
 
-echo "Completed: Sent eORCA1 ERA5v1 monthly-mean outputs to Icechunk."
+echo "Completed: Sent eORCA1 + MEDUSA ERA5v1 monthly-mean outputs to Icechunk."

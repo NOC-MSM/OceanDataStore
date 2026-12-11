@@ -325,12 +325,12 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "npd-eorca12-era5v1"
     prefix = "eorca12-era5v1-5d"
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     group = "gridV"
     branch = "main"
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 30,
@@ -346,7 +346,7 @@ def main():
             file=nemo[group].to_dataset().sel(time_counter=slice(f'{year}-01', f'{year}-12')),
             bucket=bucket,
             object_prefix=prefix,
-            store_credentials_json=store_credentials_json,
+            profile="noc_msm",
             group=group,
             variables=None,
             append_dim='time_counter',
