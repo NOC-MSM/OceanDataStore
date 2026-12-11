@@ -20,11 +20,11 @@
 set -euo pipefail
 
 # -- Python Environment -- #
-# Activate miniconda environment:
-source .../miniforge3/bin/activate
+# Activate miniforge environment:
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
-# -- Send WOA23 monthly climatology to JASMIN OS -- #
+# -- Send WOA23 monthly climatology to Icechunk -- #
 echo "In Progress: Sending WOA23 Monthly Climatologies to Icechunk..."
 
 python3 send_WOA23_monthly_climatology_to_os.py
