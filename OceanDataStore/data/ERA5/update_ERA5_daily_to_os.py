@@ -7,6 +7,7 @@
 # Created By: Ollie Tooth (oliver.tooth@noc.ac.uk)
 # =========================================================
 import logging
+import os
 from pathlib import Path
 
 import xarray as xr
@@ -29,10 +30,9 @@ def main():
 
     # ========== Send to Icechunk Repository ========== #
     bucket = "era5"
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     
-    logging.info("In Progress: Sending ERA5 daily data to Icechunk...")
+    logger.info("In Progress: Sending ERA5 daily data to Icechunk...")
     # Open ERA5 dataset:
     filepath = []
     base = Path("/dssgfs01/scratch/otooth/npd_data/observations/ERA5/daily")
@@ -115,9 +115,10 @@ def main():
     commit_message = "Added ERA5 Sea Surface Daily Timeseries (2026-01-2026-06)."
 
     # Dask LocalCluster configuration:
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/ERA5/",
-            "local_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/ERA5/"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 20,
@@ -129,7 +130,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         append_dim='time',
         branch=branch,
         commit_message=commit_message,

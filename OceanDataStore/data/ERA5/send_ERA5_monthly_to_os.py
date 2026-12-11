@@ -7,16 +7,17 @@
 # Created By: Ollie Tooth (oliver.tooth@noc.ac.uk)
 # =========================================================
 import logging
+import os
 
 import xarray as xr
 import zarr
 
 from OceanDataStore.cli import initialise_logging, send_to_icechunk
 from OceanDataStore.data.utils import (
-    compute_land_sea_mask,
     compute_cell_area,
     compute_dx,
     compute_dy,
+    compute_land_sea_mask,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,11 +30,10 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "era5"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
     
-    logging.info("In Progress: Sending ERA5 monthly data to Icechunk...")
+    logger.info("In Progress: Sending ERA5 monthly data to Icechunk...")
     # Open ERA5 dataset:
     filepath = "/dssgfs01/scratch/otooth/npd_data/observations/ERA5/monthly/sst_y198?m??_monthly.nc"
     ds_sst = xr.open_mfdataset(filepath,
@@ -145,9 +145,10 @@ def main():
     commit_message = "Added ERA5 Sea Surface Monthly Timeseries (1980-01-1989-12)."
 
     # Dask LocalCluster configuration:
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/ERA5/",
-            "local_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/ERA5/"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 25,
@@ -159,7 +160,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='time',
         branch=branch,
