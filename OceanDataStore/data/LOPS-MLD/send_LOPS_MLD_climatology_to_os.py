@@ -87,7 +87,6 @@ def main():
 
     # ========== Send to Icechunk Repository ========== #
     logger.info(f"In Progress: Sending LOPS-MLD {start_year}-{end_year} monthly climatology to Icechunk Repository...")
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     bucket = "lops"
     prefix = f"lops_mld_{start_year}_{end_year}_monthly_climatology"
     exists = False
@@ -108,7 +107,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         branch=branch,
         commit_message=commit_message,
