@@ -29,7 +29,6 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "oisst"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
     
@@ -126,9 +125,10 @@ def main():
     prefix = "oisst_v2.1_daily"
     commit_message = "Added OISSTv2.1 Sea Surface Temperature Daily Timeseries (1981-09-2026-10)." 
 
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 15,
@@ -140,7 +140,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='time',
         branch=branch,

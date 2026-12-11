@@ -29,7 +29,6 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "oisst"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
 
@@ -136,7 +135,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='day',
         branch=branch,

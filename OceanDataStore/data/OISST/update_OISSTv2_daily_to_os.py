@@ -30,7 +30,7 @@ def main():
 
     # ========== Initialise OceanDataStore Catalog ========== #
     # Open OSTIA Dataset from Icechunk repository in OceanDataStore:
-    catalog = OceanDataCatalog(catalog_name="noc-stac")
+    catalog = OceanDataCatalog()
     ds_ods = catalog.open_dataset(id="oisst/oisst_v2.1_daily")
 
     latest_datetime = ds_ods["time"][-1].values
@@ -41,11 +41,11 @@ def main():
     # ========== Update Icechunk Repository ========== #
     year = ds_ods["time"][-1].dt.year.item()
     bucket = "oisst"
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 15,
@@ -141,13 +141,13 @@ def main():
 
     # Define prefix and commit message based on climatology period:
     prefix = "oisst_v2.1_daily"
-    commit_message = f"Added OISSTv2.1 Sea Surface Temperature Daily Timeseries ({start_datetime}-{end_datetime})." 
+    commit_message = "Updated OISSTv2.1 Sea Surface Temperature Daily Timeseries." 
 
     update_icechunk(
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         append_dim='time',
         branch=branch,
         commit_message=commit_message,

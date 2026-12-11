@@ -30,7 +30,7 @@ def main():
 
     # ========== Initialise OceanDataStore Catalog ========== #
     # Open OSTIA Dataset from Icechunk repository in OceanDataStore:
-    catalog = OceanDataCatalog(catalog_name="noc-stac")
+    catalog = OceanDataCatalog()
     ds_ods = catalog.open_dataset(id="oisst/oisst_v2.1_monthly")
 
     latest_datetime = ds_ods["time"][-1].values
@@ -132,14 +132,14 @@ def main():
         ds[var].encoding['compressors'] = [blosccodec]
 
     # ========== Send to Icechunk Repository ========== #
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     bucket = "oisst"
     branch = "main"
     prefix = "oisst_v2.1_monthly"
-    commit_message = f"Added OISSTv2.1 Sea Surface Temperature & Sea Ice Fraction Monthly Timeseries ({ds['time'].dt.strftime('%Y-%m-%d').values[0]} to {ds['time'].dt.strftime('%Y-%m-%d').values[-1]})."
+    commit_message = "Updated OISSTv2.1 Sea Surface Temperature & Sea Ice Fraction Monthly Timeseries."
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 20,
@@ -151,7 +151,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         append_dim='time',
         branch=branch,
         commit_message=commit_message,
