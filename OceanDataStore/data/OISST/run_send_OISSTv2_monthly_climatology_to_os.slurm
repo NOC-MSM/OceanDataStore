@@ -20,8 +20,8 @@
 set -euo pipefail
 
 # -- Python Environment -- #
-# Activate miniconda environment:
-source .../miniforge3/bin/activate
+# Activate miniforge environment:
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
 # -- Send OISSTv2.1 monthly climatology datasets to JASMIN OS -- #

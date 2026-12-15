@@ -326,14 +326,14 @@ def main():
     bucket = "npd-eorca12-era5v1"
     prefix = "test" # "eorca12-era5v1-5d"
     exists = False # False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     group = "gridV/1_gridV"
     branch = "main"
     commit_message = f"Added eORCA12 ERA5v1 {group[-1]}5d (1990-01 - 1990-12)"
     variable_commits = True
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 30,
@@ -345,7 +345,7 @@ def main():
         file=nemo[group].to_dataset().sel(time_counter=slice('1990-01', '1990-12')),
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         group=group,
         variables=None,

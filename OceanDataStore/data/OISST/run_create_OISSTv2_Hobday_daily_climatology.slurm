@@ -14,7 +14,7 @@ module load NEMO/prg-env
 #============================
 export I_MPI_SHM=icx
 
-source /dssgfs01/working/otooth/miniforge3/bin/activate
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
 # ==============================================================

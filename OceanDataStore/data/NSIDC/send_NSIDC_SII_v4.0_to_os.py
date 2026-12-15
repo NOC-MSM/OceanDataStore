@@ -7,11 +7,12 @@
 # Created By: Ollie Tooth (oliver.tooth@noc.ac.uk)
 # =========================================================
 import logging
+import os
 
 import xarray as xr
 import zarr
 
-from OceanDataStore.cli import send_to_icechunk, initialise_logging
+from OceanDataStore.cli import initialise_logging, send_to_icechunk
 
 logger = logging.getLogger(__name__)
 
@@ -22,16 +23,16 @@ def main():
 
     # ========== Prepare Data ========== #
     # Open NSIDC Sea Ice Index v4.0 datasets:
-    ds_si_arctic = xr.open_dataset("/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/NSIDC_Sea_Ice_Index_v4_Arctic_combined_1978_2025.nc")
+    ds_si_arctic = xr.open_dataset("/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/NSIDC_Sea_Ice_Index_v4_Arctic_combined.nc")
 
-    ds_si_antarctic = xr.open_dataset("/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/NSIDC_Sea_Ice_Index_v4_Antarctic_combined_1978_2025.nc")
+    ds_si_antarctic = xr.open_dataset("/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/NSIDC_Sea_Ice_Index_v4_Antarctic_combined.nc")
 
     # Optimise chunk sizes for spatial analysis:
     ds_si_arctic = ds_si_arctic.chunk({'time': 12, 'y': 448, 'x': 304})
     ds_si_antarctic = ds_si_antarctic.chunk({'time': 12, 'y': 332, 'x': 316})
 
     # Update variable encodings:
-    blosccodec = zarr.codecs.BloscCodec(cname="zstd", clevel=3, shuffle=zarr.codecs.BloscShuffle.shuffle)
+    blosccodec = zarr.codecs.BloscCodec(cname="zstd", clevel=3, shuffle="shuffle")
     for var in list(ds_si_arctic.data_vars) + list(ds_si_arctic.coords):
         ds_si_arctic[var].encoding['compressors'] = [blosccodec]
     for var in list(ds_si_antarctic.data_vars) + list(ds_si_antarctic.coords):
@@ -91,12 +92,12 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "nsidc"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":".../OceanDataStore/OceanDataStore/data/NSIDC/",
-            "local_directory":".../OceanDataStore/OceanDataStore/data/NSIDC/"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 10,
@@ -109,7 +110,7 @@ def main():
         file=ds_si_arctic,
         bucket=bucket,
         object_prefix="nsidc_sea_ice_index_v4_arctic_monthly",
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='time',
         attrs=ds_si_arctic.attrs,
@@ -125,7 +126,7 @@ def main():
         file=ds_si_antarctic,
         bucket=bucket,
         object_prefix="nsidc_sea_ice_index_v4_antarctic_monthly",
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='time',
         attrs=ds_si_antarctic.attrs,

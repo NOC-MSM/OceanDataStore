@@ -39,8 +39,8 @@ def create_rapid_evo_collection(
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 0, 180.0, 90.0, 6000]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1976, month=1, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2023, month=12, day=31, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1976, month=1, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2023, month=12, day=31, tzinfo=datetime.UTC)
     start_date_str = start_datetime.strftime("%Y-%m-%d")
     end_date_str = end_datetime.strftime("%Y-%m-%d")
     collection_interval = sorted([start_datetime, end_datetime])
@@ -190,7 +190,7 @@ def create_rapid_evo_collection(
     # Open eORCA025 parent domain_cfg dataset from Zarr store:
     ds = xr.open_zarr(f"{endpoint_url}/{bucket}/eORCA025_domain_cfg", consolidated=True)
     item = create_item_with_zarr_asset(
-        id="noc-rapid-evolution/r-evo-eorca025-jra55/eorca025_domain_cfg",
+        id=f"noc-rapid-evolution/r-evo-eorca025-jra55/{ds.attrs.get('variant', 'r1i1c1f1')}/eorca025_domain_cfg",
         ds=ds,
         bucket=bucket,
         platform="gn",
@@ -210,7 +210,7 @@ def create_rapid_evo_collection(
     # Open RAPID12 child domain_cfg dataset from Zarr store:
     ds = xr.open_zarr(f"{endpoint_url}/{bucket}/eORCA025_RAPID12_domain_cfg", consolidated=True)
     item = create_item_with_zarr_asset(
-        id="noc-rapid-evolution/r-evo-eorca025-jra55/rapid12_domain_cfg",
+        id=f"noc-rapid-evolution/r-evo-eorca025-jra55/{ds.attrs.get('variant', 'r1i1c1f1')}/rapid12_domain_cfg",
         ds=ds,
         bucket=bucket,
         platform="gn",
@@ -231,7 +231,7 @@ def create_rapid_evo_collection(
     # Open RAPID36 grandchild domain_cfg dataset from Zarr store:
     ds = xr.open_zarr(f"{endpoint_url}/{bucket}/eORCA025_RAPID36_domain_cfg", consolidated=True)
     item = create_item_with_zarr_asset(
-        id="noc-rapid-evolution/r-evo-eorca025-jra55/rapid36_domain_cfg",
+        id=f"noc-rapid-evolution/r-evo-eorca025-jra55/{ds.attrs.get('variant', 'r1i1c1f1')}/rapid36_domain_cfg",
         ds=ds,
         bucket=bucket,
         platform="gn",
@@ -257,6 +257,6 @@ def create_rapid_evo_collection(
     r_evo_eorca025_jra55.add_child(r1i1c1f1_rapid_evo)
 
     # Model Simulation Catalogs -> RAPID Evolution Collection:
-    rapid_evo_collection.add_child(r_evo_eorca025_jra55)\
+    rapid_evo_collection.add_child(r_evo_eorca025_jra55)
 
     return rapid_evo_collection

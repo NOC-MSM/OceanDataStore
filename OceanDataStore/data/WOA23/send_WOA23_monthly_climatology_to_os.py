@@ -8,6 +8,7 @@
 # =========================================================
 import glob
 import logging
+import os
 
 import numpy as np
 import pandas as pd
@@ -251,13 +252,13 @@ def main():
         bucket = "woa23"
         prefix = f"woa23_{start_year}_{end_year}_monthly_climatology"
         exists = False
-        store_credentials_json = ".../credentials/jasmin_os_credentials.json"
         branch = "main"
         commit_message = f"Added WOA23 {start_year}-{end_year} monthly climatology."
         variable_commits = True
+        script_dir = os.path.dirname(os.path.abspath(__file__))
         config_kwargs = {
-                "temporary_directory":".../OceanDataStore/OceanDataStore/data/WOA23/",
-                "local_directory":".../OceanDataStore/OceanDataStore/data/WOA23/"
+                "temporary_directory": script_dir,
+                "local_directory": script_dir,
             }
         cluster_kwargs = {
                 "n_workers" : 25,
@@ -277,7 +278,7 @@ def main():
             file=ds,
             bucket=bucket,
             object_prefix=prefix,
-            store_credentials_json=store_credentials_json,
+            profile="noc_msm",
             exists=exists,
             branch=branch,
             commit_message=commit_message,

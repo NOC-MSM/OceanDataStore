@@ -35,8 +35,8 @@ def create_npd_jra55_collection(
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 0, 180.0, 90.0, 6000]])
 
     # Define the current temporal extent for the collection:
-    collection_interval = sorted([datetime.datetime(year=1976, month=1, day=1, tzinfo=datetime.timezone.utc),
-                                  datetime.datetime(year=2024, month=2, day=1, tzinfo=datetime.timezone.utc)
+    collection_interval = sorted([datetime.datetime(year=1976, month=1, day=1, tzinfo=datetime.UTC),
+                                  datetime.datetime(year=2024, month=2, day=1, tzinfo=datetime.UTC)
                                   ])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 

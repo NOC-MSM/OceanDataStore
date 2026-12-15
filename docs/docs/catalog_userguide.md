@@ -50,7 +50,7 @@ flowchart TD
     F --> I["📄 Item  🧩 Asset\ne.g. eorca1-era5v1-1m…"]
 ```
 
-The `odc-stac` **Catalog** is comprised of STAC **Collections** which group **Items** belonging to the same ocean modelling activity. In the example above, we have included the NOC Near-Present Day simulations produced using bias-corrected ERA-5 atmospheric forcing in the `noc-npd-era5` **Collection**.
+The `ods-stac` **Catalog** is comprised of STAC **Collections** which group **Items** belonging to the same ocean modelling activity. In the example above, we have included the NOC Near-Present Day simulations produced using bias-corrected ERA-5 atmospheric forcing in the `noc-npd-era5` **Collection**.
 
 The `noc-npd-era5` **Collection** contains three **Catalogs** corresponding to the three ocean sea-ice hindcast configurations (i.e., eORCA1, eORCA025, eORCA12) of the NOC Near-Present Day hierarchy.
 
@@ -66,6 +66,6 @@ Finally, each variant **Catalog** contains one or more **Items** associated with
 | `eorca12-era5v1-5d` | eORCA12  | 5-day Means   |
 
 
-To improve the accesibility of our ocean model data, each **Item** is given a unique path-like identifier describing its relationship within the wider `odc-stac` **Catalog**.
+To improve the accesibility of our ocean model data, each **Item** is given a unique path-like identifier describing its relationship within the wider `ods-stac` **Catalog**.
 
 For example, `noc-npd-era5/npd-eorca1-era5v1/r1i1c1f1/eorca1-era5v1-1m` identifies the **Item** containing monthly-mean variables for the eORCA1-ERA5v1 (1-degree) simulation contained in the NOC Near-Present Day ERA-5 **Collection**.

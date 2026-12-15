@@ -7,6 +7,7 @@
 # Created By: Ollie Tooth (oliver.tooth@noc.ac.uk)
 # =========================================================
 import logging
+import os
 
 import numpy as np
 import xarray as xr
@@ -14,10 +15,10 @@ import zarr
 
 from OceanDataStore.cli import initialise_logging, send_to_icechunk
 from OceanDataStore.data.utils import (
-    compute_land_sea_mask,
     compute_cell_area,
     compute_dx,
     compute_dy,
+    compute_land_sea_mask,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,6 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "era5"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
 
@@ -38,7 +38,7 @@ def main():
     start_yr = 1996
     end_yr = 2025
     
-    logging.info(f"In Progress: Sending ERA5 daily climatology for {start_yr}-{end_yr} to Icechunk...")
+    logger.info(f"In Progress: Sending ERA5 daily climatology for {start_yr}-{end_yr} to Icechunk...")
     # Open ERA5 dataset:
     filepath = f"/dssgfs01/scratch/otooth/npd_data/observations/ERA5/climatology/ERA5_sst_climatology_{start_yr}-{end_yr}.nc"
     ds = xr.open_dataset(filepath)
@@ -131,9 +131,10 @@ def main():
     commit_message = f"Added ERA5 SST Daily Climatology ({start_yr}-{end_yr})."
 
     # Dask LocalCluster configuration:
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/ERA5/",
-            "local_directory":"/dssgfs01/working/otooth/Software/OceanDataStore/OceanDataStore/data/ERA5/"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 20,
@@ -145,7 +146,7 @@ def main():
         file=ds,
         bucket=bucket,
         object_prefix=prefix,
-        store_credentials_json=store_credentials_json,
+        profile="noc_msm",
         exists=exists,
         append_dim='day',
         branch=branch,

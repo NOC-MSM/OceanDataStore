@@ -21,6 +21,7 @@ from OceanDataStore.catalog.stac import (
     create_en4_collection,
     create_era5_collection,
     create_hadisst_collection,
+    create_isas_collection,
     create_lops_collection,
     create_npd_era5_collection,
     create_npd_jra55_collection,
@@ -42,7 +43,7 @@ def create_ods_stac():
     initialise_logging()
 
     # =========== Define ODS STAC =========== #
-    date = datetime.datetime.now(tz=datetime.timezone.utc)
+    date = datetime.datetime.now(tz=datetime.UTC)
     ods_stac = pystac.Catalog(id="ods-stac",
                             title="OceanDataStore Spatio-Temporal Asset Catalog",
                             description="OceanDataStore Spatio-Temporal Asset Catalog for Ocean Model and Observational Data.\n\n**About:**\n\nThe National Oceanography Centre (NOC) is one of the world's leading oceanographic institutions and has been in existence, in its various forms, for over six decades.\nWe undertake world-leading research from coastal seas to deep water, to enhance understanding of the ocean and to address critical environmental challenges.\n\n**Links:**\n- [Website](https://noc.ac.uk)\n- [OceanDataStore](https://noc-msm.github.io/OceanDataStore/)",
@@ -105,6 +106,10 @@ def create_ods_stac():
     # -- Add LOPS Collection to ODS STAC Catalog -- #
     lops_collection = create_lops_collection()
     ods_stac.add_child(lops_collection)
+
+    # -- Add ISAS Collection to ODS STAC Catalog -- #
+    isas_collection = create_isas_collection()
+    ods_stac.add_child(isas_collection)
 
     logger.info(f"Completed: Added Ocean Observation Collections to ODS STAC: {ods_stac.id}")
 

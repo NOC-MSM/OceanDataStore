@@ -10,12 +10,12 @@ For more detailed documentation on the OceanDataCatalog API, users should visit 
 
 ## How do I create an OceanDataCatalog instance?
 
-* To create a new instance of the **OceanDataCatalog** from the `"odc-stac"` (default catalog):
+* To create a new instance of the **OceanDataCatalog** from the `"ods-stac"` (default catalog):
 
 ```python
 from OceanDataStore import OceanDataCatalog
 
-catalog = OceanDataCatalog(catalog_name="odc-stac")
+catalog = OceanDataCatalog(catalog_name="ods-stac")
 ```
 
 ---

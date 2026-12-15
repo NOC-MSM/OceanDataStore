@@ -1,11 +1,10 @@
 #!/bin/bash
-#SBATCH --job-name=xfer_npd_eorca12_era5v1_1m
-#SBATCH --partition=compute
-#SBATCH --time=20:00:00
-#SBATCH --ntasks-per-core=1
-#SBATCH --ntasks-per-node=64
-#SBATCH --ntasks-per-socket=32
-#SBATCH --nodes=1
+#SBATCH --job-name=npd_eorca12_era5v1_1m
+#SBATCH --time=10:00:00
+#SBATCH --mem=60G
+#SBATCH --account=noc_msm
+#SBATCH --partition=standard
+#SBATCH --qos=standard
 
 # ===================================================================
 # run_npd_eorca12_era5v1_1m.slurm
@@ -18,19 +17,18 @@
 #
 # ===================================================================
 # -- Python Environment -- #
-# Activate miniconda environment:
-source /dssgfs01/working/otooth/miniforge3/bin/activate
-conda activate env_ods
+# Activate miniforge environment:
+source ~/miniforge3/bin/activate
+conda activate env_jasmin_os
 
 # -- Send eORCA12 monthly-mean outputs to JASMIN OS -- #
 echo "In Progress: Sending eORCA12 ERA5v1 monthly-mean outputs to Icechunk..."
 
 python3 send_npd_eorca12_era5v1.py \
-    --credentials .../credentials/jasmin_os_credentials.json \
-    --datestr 202 \
+    --datestr 2026 \
     --frequency 1m \
     --group_list gridT gridU gridV gridW \
     --mode update \
-    --source os \
+    --source gws \
 
 echo "Completed: Sent eORCA12 ERA5v1 monthly-mean outputs to Icechunk."

@@ -87,8 +87,8 @@ def create_npd_era5_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 0, 180.0, 90.0, 6000]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1976, month=1, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2026, month=5, day=15, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1976, month=1, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2026, month=10, day=15, tzinfo=datetime.UTC)
     start_date_str = start_datetime.strftime("%Y-%m-%d")
     end_date_str = end_datetime.strftime("%Y-%m-%d")
     collection_interval = sorted([start_datetime, end_datetime])

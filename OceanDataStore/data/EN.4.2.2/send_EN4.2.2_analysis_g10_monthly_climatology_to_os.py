@@ -35,12 +35,12 @@ def main():
     # ========== Send to Icechunk Repository ========== #
     bucket = "en4.2.2"
     exists = False
-    store_credentials_json = ".../credentials/jasmin_os_credentials.json"
     branch = "main"
     variable_commits = True
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}",
-            "local_directory":f"{os.getcwd()}"
+            "temporary_directory": script_dir,
+            "local_directory": script_dir,
         }
     cluster_kwargs = {
             "n_workers" : 10,
@@ -63,7 +63,7 @@ def main():
             file=ds,
             bucket=bucket,
             object_prefix=prefix,
-            store_credentials_json=store_credentials_json,
+            profile="noc_msm",
             exists=exists,
             append_dim='month',
             branch=branch,

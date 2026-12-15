@@ -117,7 +117,7 @@ def main():
             ds_si[var].encoding['_FillValue'] = None
 
     # Define output filepath:
-    out_fpath = "/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/NSIDC_Sea_Ice_Index_v4_Antarctic_combined_1978_2025.nc"
+    out_fpath = "/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/NSIDC_Sea_Ice_Index_v4_Antarctic_combined.nc"
     # Save dataset to netCDF file:
     logger.info(f'In Progress: Saving NSIDC Sea Ice Index Antarctic Observations to netCDF file: {out_fpath}...')
     ds_si.to_netcdf(out_fpath, unlimited_dims='time')

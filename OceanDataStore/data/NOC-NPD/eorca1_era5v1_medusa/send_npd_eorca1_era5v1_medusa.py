@@ -89,8 +89,7 @@ def add_ancillary_attrs(
     return ds
 
 # === Main Function === #
-def main(store_credentials_json: str,
-         datestr: str = "197601",
+def main(datestr: str = "197601",
          frequency: str = "1y",
          group_list: list | None = None,
          mode: str = "send",
@@ -102,8 +101,6 @@ def main(store_credentials_json: str,
 
     Parameters
     ----------
-    store_credentials_json : str
-        Path to JSON file containing Icechunk Repository credentials.
     datestr : str, optional
         Date string of NEMO output netCDF files used
         to identify the specific files to send via "YYYY" or "YYYYMM".
@@ -243,9 +240,10 @@ def main(store_credentials_json: str,
     bucket = "npd-eorca1-era5v1"
     prefix = f"eorca1-medusa-era5v1-{frequency}"
     variable_commits = True
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     config_kwargs = {
-            "temporary_directory":f"{os.getcwd()}/{frequency}/",
-            "local_directory":f"{os.getcwd()}/{frequency}/"
+            "temporary_directory": os.path.join(script_dir, frequency),
+            "local_directory": os.path.join(script_dir, frequency),
         }
     cluster_kwargs = {
             "n_workers" : 20,
@@ -292,7 +290,7 @@ def main(store_credentials_json: str,
                 file=ds,
                 bucket=bucket,
                 object_prefix=prefix,
-                store_credentials_json=store_credentials_json,
+                profile="noc_msm",
                 exists=exists,
                 group=group,
                 variables=None,
@@ -315,7 +313,7 @@ def main(store_credentials_json: str,
                 file=ds,
                 bucket=bucket,
                 object_prefix=prefix,
-                store_credentials_json=store_credentials_json,
+                profile="noc_msm",
                 group=group,
                 variables=None,
                 append_dim='time_counter',
@@ -340,11 +338,6 @@ if __name__ == "__main__":
     # =========== INPUTS =========== #
     parser = argparse.ArgumentParser(
         description="Send NEMO output netCDF files to NEMODataTree stored in an Icechunk Repository in JASMIN OS."
-    )
-    parser.add_argument(
-        "--credentials",
-        type=str,
-        help="Path to the JSON file containing JASMIN OS credentials",
     )
     parser.add_argument(
         "--datestr",
@@ -381,8 +374,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # =========== MAIN =========== #
-    main(store_credentials_json=args.credentials,
-         datestr=args.datestr,
+    main(datestr=args.datestr,
          frequency=args.frequency,
          group_list=args.group_list,
          mode=args.mode,

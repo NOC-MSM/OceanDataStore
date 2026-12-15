@@ -22,7 +22,7 @@ TIME1=`date +%s`
 
 # -- Python Environment -- #
 # Activate miniconda environment:
-source /dssgfs01/working/otooth/miniforge3/bin/activate
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
 # -- Create OISSTv2.1 daily climatology datasets -- #

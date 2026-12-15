@@ -1,11 +1,11 @@
 #!/bin/bash
 
 # ----------------------------------------------------------------
-# download_NSIDC_monthly_1979_2025_data.sh
+# download_NSIDC_monthly_data.sh
 #
 # Description: Download the National Snow & Ice Data Centre (NSIDC)
 # Sea Ice Index version 4 sea ice extent & concentration GeoTiff
-# files from 1979 to 2025.
+# files from 1979 to present-day.
 #
 # Created By: Ollie Tooth (oliver.tooth@noc.ac.uk)
 # Created On: 2026-05-27
@@ -14,10 +14,14 @@ set -euo pipefail
 
 # --- Inputs --- #
 # Define hemisphere to download data for (options: "north" or "south"):
-hemisphere="south"
+hemisphere="north"
 
 # Define output directory for downloaded files:
-output_dir="/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/"$hemisphere"/"
+if [ "$hemisphere" = "north" ]; then
+    output_dir="/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/arctic/"
+else
+    output_dir="/dssgfs01/scratch/otooth/npd_data/observations/NSIDC/antarctic/"
+fi
 
 # Single year download:
 single_year=True

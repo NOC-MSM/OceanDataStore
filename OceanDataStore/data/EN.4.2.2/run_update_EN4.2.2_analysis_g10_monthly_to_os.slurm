@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=en4.2.2_analysis_g10_monthly
-#SBATCH --partition=compute
-#SBATCH --time=01:00:00
+#SBATCH --partition=test
+#SBATCH --time=00:20:00
 #SBATCH --ntasks-per-core=1
 #SBATCH --ntasks-per-node=64
 #SBATCH --ntasks-per-socket=32
@@ -20,8 +20,8 @@
 set -euo pipefail
 
 # -- Python Environment -- #
-# Activate miniconda environment:
-source .../miniforge3/bin/activate
+# Activate miniforge environment:
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
 # -- Update EN.4.2.2.analysis.g10 monthly in JASMIN OS -- #

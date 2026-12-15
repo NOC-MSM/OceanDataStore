@@ -20,8 +20,8 @@
 set -euo pipefail
 
 # -- Python Environment -- #
-# Activate miniconda environment:
-source /dssgfs01/working/otooth/miniforge3/bin/activate
+# Activate miniforge environment:
+source $MINIFORGE/bin/activate
 conda activate env_ods
 
 # -- Send HadISST1 monthly time-series datasets to JASMIN OS -- #
