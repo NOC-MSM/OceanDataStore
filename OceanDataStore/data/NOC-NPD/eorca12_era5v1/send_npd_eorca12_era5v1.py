@@ -1,5 +1,5 @@
 """
-send_npd_eorca12_era5v1_to_icechunk.py
+send_npd_eorca12_era5v1.py
 
 Description:
 This script writes NOC Near-Present Day output netCDF files
@@ -13,7 +13,6 @@ import argparse
 import logging
 import os
 
-import numpy as np
 import xarray as xr
 import zarr
 from nemo_cookbook import NEMODataTree
@@ -90,7 +89,8 @@ def add_ancillary_attrs(
     return ds
 
 # === Main Function === #
-def main(datestr: str = "197601",
+def main(profile: str = "noc_msm",
+         datestr: str = "197601",
          frequency: str = "1y",
          group_list: list | None = None,
          mode: str = "send",
@@ -103,6 +103,8 @@ def main(datestr: str = "197601",
 
     Parameters
     ----------
+    profile : str
+        Profile for JASMIN OS credentials.
     datestr : str, optional
         Date string of NEMO output netCDF files used
         to identify the specific files to send via "YYYY" or "YYYYMM".
@@ -131,8 +133,8 @@ def main(datestr: str = "197601",
 
     # === Open NOC Near-Present Day domain configuration files === #
     # Define simulation output data directory:
-    data_dir = "/dssgfs01/scratch/npd/simulations/Domains/eORCA12"
-    ds_dom_parent = xr.open_dataset(f"{data_dir}/eORCA12_ERA5v1_domain_cfg_mesh_mask.nc").squeeze(drop=True)
+    data_dir = "/gws/ssde/j25b/atlantis/NPD"
+    ds_dom_parent = xr.open_dataset(f"{data_dir}/eORCA12/Domain/eORCA12_ERA5v1_domain_cfg_subbasin_masks.nc").squeeze(drop=True)
 
     logger.info("Completed: Opened NEMO parent domain_cfg files.")
 
@@ -156,7 +158,7 @@ def main(datestr: str = "197601",
         ds_gridT_parent = xr.merge([ds_gridT_2d, ds_gridT_3d], compat='no_conflicts')[gridT_vars]
         
     elif source == "gws":
-        ds_gridT_parent = xr.open_mfdataset(f"{data_dir}/eORCA12_ERA5_{frequency}_grid_T_{datestr}*.nc",
+        ds_gridT_parent = xr.open_mfdataset(f"{data_dir}/prepublished/eORCA12/2026/eORCA12_{frequency}_grid_T_{datestr}*.nc",
                                             preprocess = lambda ds: ds[gridT_vars],
                                             data_vars="all",
                                             chunks={}
@@ -174,7 +176,7 @@ def main(datestr: str = "197601",
                                                 variable_names=icemod_vars
                                                 )
     elif source == "gws":
-        ds_icemod_parent = xr.open_mfdataset(f"{data_dir}/eORCA12_ERA5_{frequency}_icemod_{datestr}*.nc",
+        ds_icemod_parent = xr.open_mfdataset(f"{data_dir}/prepublished/eORCA12/2026/eORCA12_{frequency}_icemod_{datestr}*.nc",
                                              preprocess = lambda ds: ds[icemod_vars],
                                              data_vars="all",
                                              chunks={}
@@ -190,7 +192,7 @@ def main(datestr: str = "197601",
         ds_gridU_parent = xr.merge([ds_gridU_2d_parent, ds_gridU_3d_parent], compat='no_conflicts')[gridU_vars]
 
     elif source == "gws":
-        ds_gridU_parent = xr.open_mfdataset(f"{data_dir}/eORCA12_ERA5_{frequency}_grid_U_{datestr}*.nc",
+        ds_gridU_parent = xr.open_mfdataset(f"{data_dir}/prepublished/eORCA12/2026/eORCA12_{frequency}_grid_U_{datestr}*.nc",
                                             preprocess = lambda ds: ds[gridU_vars],
                                             data_vars="all",
                                             chunks={}
@@ -206,7 +208,7 @@ def main(datestr: str = "197601",
         ds_gridV_parent = xr.merge([ds_gridV_2d_parent, ds_gridV_3d_parent], compat='no_conflicts')[gridV_vars]
 
     elif source == "gws":
-        ds_gridV_parent = xr.open_mfdataset(f"{data_dir}/eORCA12_ERA5_{frequency}_grid_V_{datestr}*.nc",
+        ds_gridV_parent = xr.open_mfdataset(f"{data_dir}/prepublished/eORCA12/2026/eORCA12_{frequency}_grid_V_{datestr}*.nc",
                                             preprocess = lambda ds: ds[gridV_vars],
                                             data_vars="all",
                                             chunks={}
@@ -221,7 +223,7 @@ def main(datestr: str = "197601",
                                                variable_names=gridW_vars
                                                )
     elif source == "gws":
-        ds_gridW_parent = xr.open_mfdataset(f"{data_dir}/eORCA12_ERA5_{frequency}_grid_W_{datestr}*.nc",
+        ds_gridW_parent = xr.open_mfdataset(f"{data_dir}/prepublished/eORCA12/2026/eORCA12_{frequency}_grid_W_{datestr}*.nc",
                                             preprocess = lambda ds: ds[gridW_vars],
                                             data_vars="all",
                                             chunks={}
@@ -248,7 +250,7 @@ def main(datestr: str = "197601",
     elif datestr == "20":
         time_slice = slice("2000-01-01", "2026-12-31")
     else:
-        raise ValueError(f"Invalid datestr: {datestr}. Must be '19' or '20'.")
+        time_slice = slice("2026-04-01", None)
 
     datasets = {"parent": {"domain": ds_dom_parent,
                            "gridT": ds_gridT_parent.sel(time_counter=time_slice),
@@ -274,16 +276,19 @@ def main(datestr: str = "197601",
     bucket = "npd-eorca12-era5v1"
     prefix = f"eorca12-era5v1-{frequency}"
     variable_commits = True
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    config_kwargs = {
-            "temporary_directory": os.path.join(script_dir, frequency),
-            "local_directory": os.path.join(script_dir, frequency),
-        }
-    cluster_kwargs = {
-            "n_workers" : 20,
-            "threads_per_worker" : 1,
-            "memory_limit":"8GB"
-        }
+    if source == "os":
+        config_kwargs = {
+                "temporary_directory":f"{os.getcwd()}/{frequency}/",
+                "local_directory":f"{os.getcwd()}/{frequency}/"
+            }
+        cluster_kwargs = {
+                "n_workers" : 20,
+                "threads_per_worker" : 1,
+                "memory_limit":"8GB"
+            }
+    else:
+        config_kwargs = None
+        cluster_kwargs = None
 
     if group_list is None:
         group_list = ["gridT", "gridU", "gridV", "gridW", "gridF"]
@@ -314,9 +319,7 @@ def main(datestr: str = "197601",
         ds.attrs.clear()
 
         # Define commit message for Icechunk Repository:
-        time_start = np.datetime_as_string(ds["time_counter"][0].values, unit='D')
-        time_end = np.datetime_as_string(ds["time_counter"][-1].values, unit='D')
-        commit_message = f"Added NOC Near-Present Day eORCA12 {group} {frequency} ({time_start} - {time_end})"
+        commit_message = f"Added NOC Near-Present Day eORCA12 {group} {frequency}."
 
         # Send xarray.Dataset to Icechunk Repository:
         if mode == "send":
@@ -324,7 +327,7 @@ def main(datestr: str = "197601",
                 file=ds,
                 bucket=bucket,
                 object_prefix=prefix,
-                profile="noc_msm",
+                profile=profile,
                 exists=exists,
                 group=group,
                 variables=None,
@@ -347,7 +350,7 @@ def main(datestr: str = "197601",
                 file=ds,
                 bucket=bucket,
                 object_prefix=prefix,
-                profile="noc_msm",
+                profile=profile,
                 group=group,
                 variables=None,
                 append_dim='time_counter',
@@ -374,6 +377,12 @@ if __name__ == "__main__":
         description="Send NEMO output netCDF files to NEMODataTree stored in an Icechunk Repository in JASMIN OS."
     )
     parser.add_argument(
+        "--profile",
+        type=str,
+        default="noc_msm",
+        help="Profile for JASMIN OS credentials",
+    )
+    parser.add_argument(
         "--datestr",
         type=str,
         default="1976",
@@ -394,7 +403,7 @@ if __name__ == "__main__":
         "--frequency",
         type=str,
         default="1y",
-        help="Frequency of the output dataset: '1y', '1m', or '5d'",
+        help="Frequency of the output dataset: '1y', '1m' or '1d'",
     )
     parser.add_argument(
         "--group_list",
@@ -414,7 +423,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # =========== MAIN =========== #
-    main(datestr=args.datestr,
+    main(profile=args.profile,
+         datestr=args.datestr,
          frequency=args.frequency,
          group_list=args.group_list,
          mode=args.mode,
