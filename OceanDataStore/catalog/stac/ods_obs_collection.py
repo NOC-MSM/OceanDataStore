@@ -35,8 +35,8 @@ def create_nsidc_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1978, month=11, day=15, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2025, month=12, day=15, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1978, month=11, day=15, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2026, month=11, day=15, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -107,8 +107,8 @@ def create_woa23_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1971, month=1, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2020, month=12, day=31, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1971, month=1, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2020, month=12, day=31, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -187,8 +187,8 @@ def create_oisst_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1981, month=9, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2026, month=9, day=1, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1981, month=9, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2026, month=9, day=1, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -276,8 +276,8 @@ def create_en4_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1950, month=1, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2026, month=8, day=15, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1950, month=1, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2026, month=10, day=15, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -362,8 +362,8 @@ def create_armor3d_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1993, month=1, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2024, month=12, day=31, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1993, month=1, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2024, month=12, day=31, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -445,8 +445,8 @@ def create_hadisst_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1870, month=1, day=16, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2026, month=4, day=16, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1870, month=1, day=16, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2026, month=10, day=16, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -519,8 +519,8 @@ def create_era5_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1980, month=1, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2026, month=6, day=20, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1980, month=1, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2026, month=6, day=20, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -604,8 +604,8 @@ def create_ostia_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-44.975, 13.975, 31.025, 84.975]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1993, month=1, day=1, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2026, month=7, day=30, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1981, month=10, day=1, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2026, month=12, day=15, tzinfo=datetime.UTC)
     collection_interval = sorted([start_datetime, end_datetime])
     temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
 
@@ -698,8 +698,8 @@ def create_lops_collection() -> pystac.Collection:
     spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
 
     # Define the current temporal extent for the collection:
-    start_datetime = datetime.datetime(year=1970, month=1, day=16, tzinfo=datetime.timezone.utc)
-    end_datetime = datetime.datetime(year=2021, month=4, day=16, tzinfo=datetime.timezone.utc)
+    start_datetime = datetime.datetime(year=1970, month=1, day=16, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2021, month=4, day=16, tzinfo=datetime.UTC)
     start_date_str = start_datetime.strftime("%Y-%m-%d")
     end_date_str = end_datetime.strftime("%Y-%m-%d")
     collection_interval = sorted([start_datetime, end_datetime])
@@ -759,3 +759,84 @@ def create_lops_collection() -> pystac.Collection:
     logger.info(f"Completed: Added Items to STAC Collection with ID: {lops_collection.id}")
 
     return lops_collection
+
+def create_isas_collection() -> pystac.Collection:
+    """
+    Create the ISAS STAC Collection.
+    
+    Returns:
+    -------
+    isas_collection : pystac.Collection
+        ISAS STAC Collection.
+    """
+    # ==== Define ISAS Observations Collection ==== #
+    # Define the spatial extent for the collection:
+    spatial_extent = pystac.SpatialExtent(bboxes=[[-180.0, -90.0, 180.0, 90.0]])
+
+    # Define the current temporal extent for the collection:
+    start_datetime = datetime.datetime(year=2002, month=1, day=15, tzinfo=datetime.UTC)
+    end_datetime = datetime.datetime(year=2020, month=12, day=15, tzinfo=datetime.UTC)
+    start_date_str = start_datetime.strftime("%Y-%m-%d")
+    end_date_str = end_datetime.strftime("%Y-%m-%d")
+    collection_interval = sorted([start_datetime, end_datetime])
+    temporal_extent = pystac.TemporalExtent(intervals=[collection_interval])
+
+    # Define the ISAS Collection:
+    isas_collection = pystac.Collection(
+        id="isas",
+        title="In Situ Analysis System Collection",
+        description="**About:**\n\nCollection of In Situ Analysis System (ISAS) ocean observation datasets.\n\n**More Information:**\n - [ISAS](https://doi.org/10.17882/52367)",
+        extent=pystac.Extent(spatial=spatial_extent, temporal=temporal_extent),
+        license="Creative Commons CC-BY-4.0 License",
+        extra_fields={"contact": "Ollie Tooth (oliver.tooth@noc.ac.uk)",
+                      "project": "OceanDataStore",
+                      "status": "completed",
+                      "update_frequency": "None",
+                      "last_data_update": end_datetime.strftime("%Y-%m-%d")
+                      },
+        keywords=["temperature", "salinity", "global ocean", "observations"],
+        providers=[
+            pystac.Provider(
+                name="SNO-Argo-France, LOPS (UMR 6523)",
+                description=(
+                    "Scientific production of the ISAS gridded ocean "
+                    "temperature, salinity and dissolved oxygen products. "
+                    "LOPS is a joint research unit involving CNRS, Ifremer, "
+                    "IRD and the University of Brest (UBO)."
+                ),
+                roles=["producer"],
+                url="https://www.argo-france.fr/",
+            ),
+            pystac.Provider(
+                name="JASMIN",
+                description="JASMIN Environmental Data Analysis Facility (United Kingdom).",
+                roles=[pystac.ProviderRole.HOST],
+                url="https://jasmin.ac.uk"
+            )
+        ],
+    )
+
+    logger.info(f"Completed: Created STAC Collection: {isas_collection}")
+
+    # -- Add Items to ISAS Collection -- #
+    bucket = "isas"
+    prefix = "isas20_argo_monthly"
+
+    # Open dataset from Icechunk repository:
+    ds = open_icechunk_store(bucket=bucket, prefix=prefix, branch="main")
+
+    item = create_item_with_icechunk_asset(
+        ds=ds,
+        id=f"{bucket}/{prefix}",
+        bucket=bucket,
+        prefix=prefix,
+        start_date=start_date_str,
+        end_date=end_date_str,
+        collection=bucket
+        )
+    # Add item to the ISAS Collection:
+    isas_collection.add_item(item)
+
+    logger.info(f"Completed: Added Items to STAC Collection with ID: {isas_collection.id}")
+
+    return isas_collection
